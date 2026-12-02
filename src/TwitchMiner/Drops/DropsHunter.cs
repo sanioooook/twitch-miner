@@ -305,29 +305,15 @@ public sealed class DropsHunter(
                 ids.Add(id);
         }
 
-        // The drops page comes back empty for the TV client token, so also collect campaign ids
-        // from the inventory and from live drops-enabled channels of each configured game
+        // Campaigns already in progress count too, even if the drops page dropped them
+        // (the old per-channel AvailableDrops fallback is gone: it only existed for the TV client, whose
+        // drops page was empty, and it pulled in foreign campaigns whose details fail with "service error")
         var inventory = await api.GetInventoryAsync(ct);
         if (inventory?["dropCampaignsInProgress"] is JsonArray inProgress)
             foreach (var c in inProgress)
                 if (DropCampaign.Str(c?["id"]) is { } id && !ids.Contains(id)
                     && GameNameMatches(c?["game"], config.Games))
                     ids.Add(id);
-
-        foreach (var gameName in config.Games)
-        {
-            var slug = await GetSlugByNameAsync(gameName, ct);
-            if (slug is null)
-                continue;
-            var streams = await api.GetGameStreamsAsync(slug, 5, dropsEnabledOnly: true, ct);
-            foreach (var s in streams)
-            {
-                foreach (var id in await api.GetChannelCampaignIdsAsync(s.ChannelId, ct))
-                    if (!ids.Contains(id))
-                        ids.Add(id);
-                await Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(200, 500)), ct);
-            }
-        }
 
         var details = ids.Count == 0 ? [] : await api.GetCampaignDetailsAsync(ids, auth.State.UserId, ct);
         // Channel lists can bring campaigns of other games: keep only the configured ones
