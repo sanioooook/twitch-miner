@@ -9,6 +9,17 @@ public sealed class DropsClaimer(TwitchApi api, Drops.DropsHunter hunter, ILogge
 {
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(10);
     private readonly Dictionary<string, int> _lastMinutes = [];
+    private readonly SemaphoreSlim _wake = new(0, 1);
+
+    /// <summary>
+    /// A drop just reached its required minutes (PubSub drop-progress): check the inventory shortly
+    /// instead of waiting for the next 10-minute round. Twitch doesn't always send drop-claim.
+    /// </summary>
+    public void CheckSoon()
+    {
+        if (_wake.CurrentCount == 0)
+            _wake.Release();
+    }
 
     public async Task RunAsync(CancellationToken ct)
     {
@@ -22,7 +33,8 @@ public sealed class DropsClaimer(TwitchApi api, Drops.DropsHunter hunter, ILogge
             {
                 logger.LogError(ex, "Drops inventory check failed");
             }
-            await Task.Delay(Interval + TimeSpan.FromSeconds(Random.Shared.Next(-30, 30)), ct);
+            if (await _wake.WaitAsync(Interval + TimeSpan.FromSeconds(Random.Shared.Next(-30, 30)), ct))
+                await Task.Delay(TimeSpan.FromSeconds(30), ct); // let Twitch create the drop instance first
         }
     }
 

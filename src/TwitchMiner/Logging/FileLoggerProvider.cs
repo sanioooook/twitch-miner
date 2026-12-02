@@ -12,7 +12,7 @@ public sealed class FileLoggerProvider : ILoggerProvider
 {
     private readonly string _dir;
     private readonly int _retentionDays;
-    private readonly Channel<string> _queue = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true });
+    private readonly Channel<string> _queue = Channel.CreateUnbounded<string>();
     private readonly Task _writer;
 
     public FileLoggerProvider(string dir, int retentionDays = 14)
@@ -46,13 +46,16 @@ public sealed class FileLoggerProvider : ILoggerProvider
                     DeleteOldFiles();
                 }
                 await writer.WriteLineAsync(line);
-                if (_queue.Reader.Count == 0)
+                // Flush once the burst is written. (Reader.Count throws on a single-reader channel,
+                // which silently killed this loop after the first line.)
+                if (!_queue.Reader.TryPeek(out _))
                     await writer.FlushAsync();
             }
         }
-        catch (IOException)
+        catch (Exception ex)
         {
             // Logging must never take the miner down
+            Console.Error.WriteLine($"File log stopped: {ex.GetType().Name}: {ex.Message}");
         }
         finally
         {

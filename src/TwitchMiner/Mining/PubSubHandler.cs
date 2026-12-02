@@ -11,6 +11,7 @@ public sealed class PubSubHandler(
     ChannelManager channels,
     TwitchApi api,
     Drops.DropsHunter hunter,
+    DropsClaimer claimer,
     ILogger<PubSubHandler> logger)
 {
     private static readonly TimeSpan StreamUpGrace = TimeSpan.FromMinutes(2);
@@ -79,7 +80,13 @@ public sealed class PubSubHandler(
                 var dropId = message.Data?["drop_id"]?.GetValue<string>();
                 if (message.Type == "drop-progress" && dropId is not null)
                 {
-                    hunter.OnProgress(dropId, message.Data?["current_progress_min"]?.GetValue<int>() ?? 0);
+                    var current = message.Data?["current_progress_min"]?.GetValue<int>() ?? 0;
+                    var required = message.Data?["required_progress_min"]?.GetValue<int>() ?? 0;
+                    hunter.OnProgress(dropId, current);
+                    logger.LogDebug("Drop progress {Drop}: {Current}/{Required} min", hunter.DescribeDrop(dropId) ?? dropId,
+                        current, required);
+                    if (required > 0 && current >= required)
+                        claimer.CheckSoon();
                 }
                 else if (message.Type == "drop-claim" && message.Data?["drop_instance_id"]?.GetValue<string>() is { } instanceId)
                 {

@@ -53,7 +53,18 @@ public sealed partial class SpadeReporter(HttpClient http, AuthService auth, ILo
             Content = new FormUrlEncodedContent([new("data", data)]),
         };
         request.Headers.UserAgent.ParseAdd(TwitchConstants.BrowserUserAgent);
-        using var response = await http.SendAsync(request, ct);
+        HttpResponseMessage response;
+        try
+        {
+            response = await http.SendAsync(request, ct);
+        }
+        catch (Exception ex) when (ex is HttpRequestException || ex is TaskCanceledException && !ct.IsCancellationRequested)
+        {
+            // A dropped connection or a timeout: the next minute's event simply goes out as usual
+            logger.LogWarning("minute-watched for {Login} not sent ({Message}), next try in a minute", channel.Login, ex.Message);
+            return false;
+        }
+        using var _ = response;
         if ((int)response.StatusCode == 204)
             return true;
         logger.LogDebug("minute-watched for {Login}: HTTP {Status}", channel.Login, (int)response.StatusCode);

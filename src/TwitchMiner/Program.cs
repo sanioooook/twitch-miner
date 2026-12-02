@@ -3,7 +3,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Console;
 using Microsoft.Extensions.Options;
 using TwitchMiner.Config;
 using TwitchMiner.Drops;
@@ -41,17 +40,21 @@ var configDir = Path.GetDirectoryName(configPath)!;
 var dataDirSetting = builder.Configuration["dataDir"] ?? "data";
 var dataDir = Path.IsPathRooted(dataDirSetting) ? dataDirSetting : Path.Combine(configDir, dataDirSetting);
 
+// Two outputs: a compact console for watching it live (Information and up), and a detailed
+// daily file (Debug, categories, stack traces). The config's "Logging" section tunes the file;
+// provider-specific rules always win, so the console stays readable whatever the file level is.
 builder.Logging.ClearProviders();
-builder.Logging.AddConfiguration(builder.Configuration.GetSection("Logging"));
-builder.Logging.AddProvider(new FileLoggerProvider(Path.Combine(dataDir, "logs")));
-builder.Logging.AddSimpleConsole(o =>
-{
-    o.SingleLine = true;
-    o.TimestampFormat = "dd.MM HH:mm:ss ";
-    o.ColorBehavior = LoggerColorBehavior.Enabled;
-});
+builder.Logging.SetMinimumLevel(LogLevel.Debug);
 builder.Logging.AddFilter("System.Net.Http", LogLevel.Warning);
 builder.Logging.AddFilter("Microsoft", LogLevel.Warning);
+builder.Logging.AddConfiguration(builder.Configuration.GetSection("Logging"));
+builder.Logging.AddProvider(new FileLoggerProvider(Path.Combine(dataDir, "logs")));
+var config = builder.Configuration;
+builder.Logging.AddProvider(new PrettyConsoleLoggerProvider(
+    () => !bool.TryParse(config["console:emoji"], out var emoji) || emoji));
+builder.Logging.AddFilter<PrettyConsoleLoggerProvider>(null, LogLevel.Information);
+builder.Logging.AddFilter<PrettyConsoleLoggerProvider>("Microsoft", LogLevel.Warning);
+builder.Logging.AddFilter<PrettyConsoleLoggerProvider>("System", LogLevel.Warning);
 
 builder.Services.Configure<MinerOptions>(builder.Configuration);
 builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(10));
@@ -85,6 +88,9 @@ builder.Services.AddSingleton<DropsHunter>();
 builder.Services.AddHostedService<MinerWorker>();
 
 using var host = builder.Build();
+Console.WriteLine($"TwitchMiner · config {configPath}");
+Console.WriteLine($"Detailed log: {Path.Combine(dataDir, "logs")}   (Ctrl+C to stop)");
+Console.WriteLine();
 await host.RunAsync();
 return 0;
 

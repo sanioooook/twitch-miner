@@ -36,9 +36,17 @@
   // Token, state and daily log files (data/logs, kept 14 days) live here
   "dataDir": "data",
 
+  // Console look. emoji: false drops all emoji (event icons and the ones in stream titles),
+  // the colors stay. Applies on save, no restart needed.
+  "console": {
+    "emoji": true
+  },
+
+  // Detail of the file log (data/logs). The console always shows Information and up.
+  // Debug adds GQL/PubSub/playback details and per-minute drop progress.
   "Logging": {
     "LogLevel": {
-      "Default": "Information"
+      "Default": "Debug"
     }
   }
 }
