@@ -1,0 +1,120 @@
+using Microsoft.Extensions.Logging;
+using TwitchMiner.Config;
+using TwitchMiner.PubSub;
+using TwitchMiner.Twitch;
+
+namespace TwitchMiner.Mining;
+
+/// <summary>Adds and removes channels at runtime and keeps their stream / points state fresh.</summary>
+public sealed class ChannelManager(
+    ChannelRegistry registry,
+    TwitchApi api,
+    PubSubPool pubSub,
+    ILogger<ChannelManager> logger)
+{
+    public async Task<Channel?> AddAsync(string login, ChannelSettings settings, int order, ChannelSource source, CancellationToken ct)
+    {
+        login = login.Trim().ToLowerInvariant();
+        if (registry.GetByLogin(login) is { } existing)
+        {
+            existing.Settings = settings;
+            existing.Order = order;
+            return existing;
+        }
+
+        // Twitch now and then answers "user": null for an existing login, so ask twice
+        var id = await api.GetUserIdAsync(login, ct);
+        if (id is null)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(2), ct);
+            id = await api.GetUserIdAsync(login, ct);
+        }
+        if (id is null)
+        {
+            logger.LogWarning("Channel {Login} does not exist", login);
+            return null;
+        }
+
+        var channel = new Channel(login, id, settings, order) { Source = source };
+        if (!registry.TryAdd(channel))
+            return registry.GetById(id);
+
+        await RefreshPointsAsync(channel, ct);
+        await RefreshStreamAsync(channel, ct);
+        Subscribe(channel);
+        logger.LogInformation("Mining {Channel}{Online}", channel, channel.IsOnline ? $", live: {channel.Game?.DisplayName}" : "");
+        return channel;
+    }
+
+    public void Remove(Channel channel)
+    {
+        if (!registry.TryRemove(channel.Id, out _))
+            return;
+        foreach (var topic in ChannelTopics(channel))
+            pubSub.Unlisten(topic);
+        logger.LogInformation("Stopped mining {Login}", channel.Login);
+    }
+
+    private void Subscribe(Channel channel)
+    {
+        foreach (var topic in ChannelTopics(channel))
+            pubSub.Listen(topic);
+    }
+
+    private static IEnumerable<Topic> ChannelTopics(Channel channel)
+    {
+        yield return new Topic("video-playback-by-id", channel.Id, false);
+        yield return new Topic("raid", channel.Id, false);
+        yield return new Topic("community-moments-channel-v1", channel.Id, false);
+    }
+
+    /// <summary>Balance, multipliers, and claims a bonus chest left unclaimed.</summary>
+    public async Task RefreshPointsAsync(Channel channel, CancellationToken ct)
+    {
+        var context = await api.GetPointsContextAsync(channel.Login, ct);
+        if (context is null)
+            return;
+        channel.Points = context.Balance;
+        channel.MultiplierFactor = context.MultiplierFactor;
+        if (context.AvailableClaimId is not null && channel.Settings.ClaimBonus == true)
+            await ClaimBonusAsync(channel, context.AvailableClaimId, ct);
+    }
+
+    public async Task ClaimBonusAsync(Channel channel, string claimId, CancellationToken ct)
+    {
+        logger.LogInformation("🎁 Claiming bonus on {Channel}", channel);
+        await api.ClaimBonusAsync(channel.Id, claimId, ct);
+    }
+
+    /// <summary>Asks the API whether the channel is live and what it streams.</summary>
+    public async Task RefreshStreamAsync(Channel channel, CancellationToken ct)
+    {
+        var (stream, failed) = await api.GetStreamAsync(channel.Login, ct);
+        if (failed)
+            return;
+        channel.StreamInfoAt = DateTimeOffset.UtcNow;
+
+        if (stream is null)
+        {
+            if (channel.SetOffline())
+                logger.LogInformation("😴 {Channel} is offline", channel);
+            return;
+        }
+
+        var gameChanged = channel.Game?.Id != stream.Game?.Id;
+        channel.BroadcastId = stream.BroadcastId;
+        channel.Title = stream.Title;
+        channel.Game = stream.Game;
+        if (channel.Settings.ClaimDrops == true && stream.Game is not null)
+            channel.CampaignIds = await api.GetChannelCampaignIdsAsync(channel.Id, ct);
+        else
+            channel.CampaignIds = [];
+
+        if (channel.SetOnline())
+            logger.LogInformation("🥳 {Channel} is live: {Game} | {Title}{Drops}", channel, stream.Game?.DisplayName, stream.Title,
+                channel.CampaignIds.Count > 0 ? " [drops]" : "");
+        else if (gameChanged)
+            logger.LogInformation("{Channel} switched to {Game}{Drops}", channel, stream.Game?.DisplayName,
+                channel.CampaignIds.Count > 0 ? " [drops]" : "");
+    }
+}

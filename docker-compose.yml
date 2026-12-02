@@ -1,0 +1,10 @@
+services:
+  twitch-miner:
+    build: .
+    container_name: twitch-miner
+    restart: unless-stopped
+    # Needed once for the first login: `docker compose run --rm twitch-miner` shows the activation code
+    stdin_open: true
+    tty: true
+    volumes:
+      - ./run:/config

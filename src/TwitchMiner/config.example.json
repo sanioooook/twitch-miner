@@ -1,0 +1,35 @@
+{
+  // Copy this file to config.json. Comments are allowed.
+  // The file is re-read on save: added/removed channels apply without a restart.
+
+  // Channels in priority order (used by the "Order" priority)
+  "channels": [
+    { "login": "streamer_one" },
+    { "login": "streamer_two", "settings": { "followRaids": false } }
+  ],
+
+  // Also mine every channel you follow (refreshed hourly), after the ones above
+  "followers": false,
+  "blacklist": [],
+
+  // How the 2 watch slots are filled: Streak, Drops, Order, Subscribed, PointsAscending, PointsDescending
+  "priority": [ "Streak", "Drops", "Order" ],
+
+  // Defaults for every channel (a channel's own "settings" override these)
+  "defaults": {
+    "claimBonus": true,
+    "claimMoments": true,
+    "followRaids": true,
+    "watchStreak": true,
+    "claimDrops": true
+  },
+
+  // Token and state live here
+  "dataDir": "data",
+
+  "Logging": {
+    "LogLevel": {
+      "Default": "Information"
+    }
+  }
+}

@@ -1,0 +1,5 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/TwitchMiner/TwitchMiner.csproj" />
+  </Folder>
+</Solution>

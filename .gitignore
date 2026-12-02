@@ -1,0 +1,12 @@
+bin/
+obj/
+*.user
+.vs/
+.idea/
+
+# Local runs: token, logs, personal config
+run/
+data/
+config.json
+*.log
+publish/
