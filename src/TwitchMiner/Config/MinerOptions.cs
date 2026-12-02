@@ -22,8 +22,21 @@ public sealed class MinerOptions
     /// <summary>Defaults for every channel; per-channel values override them.</summary>
     public ChannelSettings Defaults { get; set; } = new();
 
-    /// <summary>Re-read config.json every N seconds and add/remove channels without a restart. 0 = off.</summary>
-    public int ReloadSeconds { get; set; } = 60;
+    /// <summary>Drops by category: games to farm, the miner finds channels itself.</summary>
+    public DropsOptions Drops { get; set; } = new();
+}
+
+public sealed class DropsOptions
+{
+    /// <summary>Games to farm drops for, in priority order (name as on Twitch, e.g. "Zenless Zone Zero").
+    /// Empty = no hunting: drops only progress on channels you mine anyway.</summary>
+    public List<string> Games { get; set; } = [];
+
+    /// <summary>Skip campaigns whose game account isn't linked to Twitch (their drops can't be claimed).</summary>
+    public bool RequireLinkedAccount { get; set; } = true;
+
+    /// <summary>How many live channels of a game to look at when picking one.</summary>
+    public int DirectoryLimit { get; set; } = 30;
 }
 
 public sealed class ChannelOptions

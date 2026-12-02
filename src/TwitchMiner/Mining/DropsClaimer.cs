@@ -5,7 +5,7 @@ using TwitchMiner.Twitch;
 namespace TwitchMiner.Mining;
 
 /// <summary>Checks the drops inventory periodically, logs progress and claims finished drops.</summary>
-public sealed class DropsClaimer(TwitchApi api, ILogger<DropsClaimer> logger)
+public sealed class DropsClaimer(TwitchApi api, Drops.DropsHunter hunter, ILogger<DropsClaimer> logger)
 {
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(10);
     private readonly Dictionary<string, int> _lastMinutes = [];
@@ -56,7 +56,10 @@ public sealed class DropsClaimer(TwitchApi api, ILogger<DropsClaimer> logger)
                 {
                     var ok = await api.ClaimDropAsync(instanceId, ct);
                     if (ok)
+                    {
                         logger.LogInformation("📦 Claimed drop {Drop} ({Game}: {Campaign})", name, game, campaignName);
+                        hunter.MarkDirty();
+                    }
                     else
                         logger.LogWarning("Couldn't claim drop {Drop} ({Game}). Is the game account linked?", name, game);
                     await Task.Delay(TimeSpan.FromSeconds(Random.Shared.Next(3, 8)), ct);

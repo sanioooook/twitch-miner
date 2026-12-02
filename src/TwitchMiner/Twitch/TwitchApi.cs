@@ -132,12 +132,88 @@ public sealed class TwitchApi(GqlClient gql, ILogger<TwitchApi> logger)
         return (signature, value);
     }
 
-    // === Drops inventory ===
+    // === Drops ===
 
     public async Task<JsonNode?> GetInventoryAsync(CancellationToken ct)
     {
-        var data = await gql.QueryAsync(GqlOperations.Inventory, new JsonObject { ["fetchRewardCampaigns"] = true }, ct);
+        var data = await gql.QueryAsync(GqlOperations.Inventory, new JsonObject { ["fetchRewardCampaigns"] = false }, ct);
         return data?["currentUser"]?["inventory"];
+    }
+
+    /// <summary>All campaigns from the drops page (summary only: id, name, game, status, dates).</summary>
+    public async Task<JsonArray> GetDropsDashboardAsync(CancellationToken ct)
+    {
+        var data = await gql.QueryAsync(GqlOperations.ViewerDropsDashboard, new JsonObject { ["fetchRewardCampaigns"] = false }, ct);
+        if (data?["currentUser"]?["dropCampaigns"] is JsonArray campaigns)
+            return campaigns;
+        logger.LogWarning("Drops dashboard: unexpected response {Data}", GqlClient.Truncate(data, 300));
+        return [];
+    }
+
+    /// <summary>Full campaign details (drops, allowed channels, account link), batched.
+    /// Despite the variable name, channelLogin must be the numeric user id: with the login Twitch returns null.</summary>
+    public async Task<List<JsonNode>> GetCampaignDetailsAsync(IReadOnlyList<string> campaignIds, string userId, CancellationToken ct)
+    {
+        var result = new List<JsonNode>();
+        foreach (var chunk in campaignIds.Chunk(20))
+        {
+            var items = chunk.Select(id => (GqlOperations.DropCampaignDetails,
+                (JsonObject?)new JsonObject { ["dropID"] = id, ["channelLogin"] = userId })).ToList();
+            foreach (var data in await gql.QueryBatchAsync(items, ct))
+                if (data?["user"]?["dropCampaign"] is { } campaign)
+                    result.Add(campaign);
+        }
+        return result;
+    }
+
+    public sealed record DirectoryStream(string ChannelId, string Login, string BroadcastId, int Viewers, string Title);
+
+    /// <summary>Live streams of a game (category page), most viewers first.</summary>
+    public async Task<List<DirectoryStream>> GetGameStreamsAsync(string slug, int limit, bool dropsEnabledOnly, CancellationToken ct)
+    {
+        var data = await gql.QueryAsync(GqlOperations.GameDirectory, new JsonObject
+        {
+            ["limit"] = limit,
+            ["slug"] = slug,
+            ["imageWidth"] = 50,
+            ["includeCostreaming"] = false,
+            ["options"] = new JsonObject
+            {
+                ["broadcasterLanguages"] = new JsonArray(),
+                ["freeformTags"] = null,
+                ["includeRestricted"] = new JsonArray("SUB_ONLY_LIVE"),
+                ["recommendationsContext"] = new JsonObject { ["platform"] = "web" },
+                ["sort"] = "VIEWER_COUNT",
+                ["systemFilters"] = dropsEnabledOnly ? new JsonArray("DROPS_ENABLED") : new JsonArray(),
+                ["tags"] = new JsonArray(),
+                ["requestID"] = "JIRA-VXP-2397",
+            },
+            ["sortTypeIsRecency"] = false,
+        }, ct);
+        var result = new List<DirectoryStream>();
+        if (data?["game"]?["streams"]?["edges"] is not JsonArray edges)
+            return result;
+        foreach (var edge in edges)
+        {
+            var node = edge?["node"];
+            var broadcaster = node?["broadcaster"];
+            if (node is null || broadcaster is null)
+                continue;
+            var id = Drops.DropCampaign.Str(broadcaster["id"]);
+            var login = Drops.DropCampaign.Str(broadcaster["login"]);
+            if (id is null || login is null)
+                continue;
+            result.Add(new DirectoryStream(id, login.ToLowerInvariant(), Drops.DropCampaign.Str(node["id"]) ?? "",
+                node["viewersCount"]?.GetValue<int>() ?? 0, Drops.DropCampaign.Str(node["title"]) ?? ""));
+        }
+        return result;
+    }
+
+    /// <summary>Game name → URL slug ("Zenless Zone Zero" → "zenless-zone-zero").</summary>
+    public async Task<string?> GetGameSlugAsync(string name, CancellationToken ct)
+    {
+        var data = await gql.QueryAsync(GqlOperations.GameRedirect, new JsonObject { ["name"] = name }, ct);
+        return Drops.DropCampaign.Str(data?["game"]?["slug"]);
     }
 
     public async Task<bool> ClaimDropAsync(string dropInstanceId, CancellationToken ct)

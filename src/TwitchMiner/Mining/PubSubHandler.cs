@@ -10,6 +10,7 @@ public sealed class PubSubHandler(
     ChannelRegistry registry,
     ChannelManager channels,
     TwitchApi api,
+    Drops.DropsHunter hunter,
     ILogger<PubSubHandler> logger)
 {
     private static readonly TimeSpan StreamUpGrace = TimeSpan.FromMinutes(2);
@@ -72,6 +73,23 @@ public sealed class PubSubHandler(
                 _joinedRaids[raider.Id] = raidId;
                 logger.LogInformation("🎭 Joining raid from {Channel} to {Target}", raider, target);
                 await api.JoinRaidAsync(raidId, ct);
+                break;
+
+            case "user-drop-events":
+                var dropId = message.Data?["drop_id"]?.GetValue<string>();
+                if (message.Type == "drop-progress" && dropId is not null)
+                {
+                    hunter.OnProgress(dropId, message.Data?["current_progress_min"]?.GetValue<int>() ?? 0);
+                }
+                else if (message.Type == "drop-claim" && message.Data?["drop_instance_id"]?.GetValue<string>() is { } instanceId)
+                {
+                    var what = dropId is null ? null : hunter.DescribeDrop(dropId);
+                    if (await api.ClaimDropAsync(instanceId, ct))
+                        logger.LogInformation("📦 Claimed drop {Drop}", what ?? dropId);
+                    else
+                        logger.LogWarning("Couldn't claim drop {Drop}. Is the game account linked?", what ?? dropId);
+                    hunter.MarkDirty();
+                }
                 break;
 
             case "community-moments-channel-v1":

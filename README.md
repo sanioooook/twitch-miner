@@ -9,7 +9,7 @@ added or removed while it runs.
 
 ## What works (phase 1)
 
-- Login via the Android TV device code flow (`twitch.tv/activate`), token kept in `data/auth.json`
+- Login as the Twitch Android app (browser link, paste the address back), token kept in `data/auth.json`
 - Channels from config and/or from your follows, blacklist
 - **Hot reload:** edit `config.json` and channels are added/removed without a restart
 - PubSub: points earned, bonus chest auto-claim, stream up/down, raids, moments
@@ -17,14 +17,19 @@ added or removed while it runs.
 - "Playback" through HLS: the media playlist is polled every ~6 s and every new segment
   gets a HEAD request, which is what Twitch now requires for drops progress. No video is downloaded.
 - `minute-watched` events once a minute (watch-time points, watch streak)
-- Drops: progress log and auto-claim from the inventory
+- Drops: progress log and auto-claim from the inventory, instant claim on the PubSub `drop-claim` event
+- **Drops by category** (`drops.games`): the miner reads the active campaigns for the listed games,
+  takes one of your channels if it counts, otherwise searches the game's category with the
+  "Drops enabled" filter (respecting campaigns limited to specific channels), checks that Twitch
+  really lists the campaign for that channel, and switches when it goes offline, changes game or
+  the drops are done. Campaigns whose game account isn't linked are skipped (and the link is logged).
+- Log files: `data/logs/miner-YYYY-MM-DD.log`, kept 14 days
 
 ## Planned
 
-1. **Drops by category:** pick games, the miner finds live channels with drops enabled
-   in that category and switches between them
-2. Predictions (betting strategies), chat presence (IRC), community goals
-3. Telegram notifications, web dashboard with points history
+1. Predictions (betting strategies), chat presence (IRC), community goals
+2. Telegram notifications, web dashboard with points history
+3. Run hidden in the background on Windows (tray icon or service)
 
 ## Run
 
@@ -33,7 +38,9 @@ dotnet run --project src/TwitchMiner -- --config run/config.json
 ```
 
 Copy `src/TwitchMiner/config.example.json` to `run/config.json` first. On the first start the
-console prints a code: open https://www.twitch.tv/activate and enter it.
+console prints a login link: open it in a browser where you are signed in to Twitch, and when it
+lands on twitch.tv paste the full address (it contains `#access_token=`) into the console.
+Without a console (Docker), save that address into `data/login.txt` instead.
 
 Release build (one self-contained exe, ~15 MB):
 

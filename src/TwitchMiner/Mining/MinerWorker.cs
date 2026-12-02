@@ -19,6 +19,7 @@ public sealed class MinerWorker(
     WatchLoop watchLoop,
     HlsPlayback playback,
     DropsClaimer drops,
+    Drops.DropsHunter hunter,
     IOptionsMonitor<MinerOptions> options,
     ILogger<MinerWorker> logger) : BackgroundService
 {
@@ -49,6 +50,7 @@ public sealed class MinerWorker(
     {
         var user = await auth.EnsureLoggedInAsync(ct);
         pubSub.Listen(new Topic("community-points-user-v1", user.UserId, true));
+        pubSub.Listen(new Topic("user-drop-events", user.UserId, true));
 
         var handlerTask = pubSubHandler.RunAsync(ct);
         await SyncChannelsAsync(ct);
@@ -61,6 +63,7 @@ public sealed class MinerWorker(
         void OnConfigChanged(MinerOptions _)
         {
             logger.LogInformation("config.json changed, syncing channels");
+            hunter.MarkDirty();
             Task.Run(() => SyncChannelsSafeAsync(ct), ct);
         }
 
@@ -69,6 +72,7 @@ public sealed class MinerWorker(
             watchLoop.RunAsync(ct),
             playback.RunAsync(ct),
             drops.RunAsync(ct),
+            hunter.RunAsync(ct),
             PeriodicAsync(ct));
     }
 

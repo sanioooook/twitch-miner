@@ -13,7 +13,16 @@
   "blacklist": [],
 
   // How the 2 watch slots are filled: Streak, Drops, Order, Subscribed, PointsAscending, PointsDescending
-  "priority": [ "Streak", "Drops", "Order" ],
+  "priority": [ "Drops", "Streak", "Order" ],
+
+  // Drops by category: list games, the miner finds a live channel with drops for them itself
+  // (one of yours if it qualifies, otherwise from the game's category) and switches when needed.
+  // Empty list = drops only progress on the channels above.
+  "drops": {
+    "games": [ "Zenless Zone Zero" ],
+    "requireLinkedAccount": true,   // skip campaigns whose game account isn't linked
+    "directoryLimit": 30
+  },
 
   // Defaults for every channel (a channel's own "settings" override these)
   "defaults": {
@@ -24,7 +33,7 @@
     "claimDrops": true
   },
 
-  // Token and state live here
+  // Token, state and daily log files (data/logs, kept 14 days) live here
   "dataDir": "data",
 
   "Logging": {

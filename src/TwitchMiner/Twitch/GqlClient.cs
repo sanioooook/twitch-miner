@@ -2,7 +2,6 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 
 namespace TwitchMiner.Twitch;
@@ -10,15 +9,7 @@ namespace TwitchMiner.Twitch;
 /// <summary>Twitch's private GraphQL API (the one the website uses), via persisted queries.</summary>
 public sealed partial class GqlClient(HttpClient http, AuthService auth, ILogger<GqlClient> logger)
 {
-    private static readonly TimeSpan ClientVersionMaxAge = TimeSpan.FromHours(1);
-
     private readonly string _clientSessionId = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
-    private readonly SemaphoreSlim _versionLock = new(1, 1);
-    private string _clientVersion = TwitchConstants.DefaultClientVersion;
-    private DateTimeOffset _clientVersionAt = DateTimeOffset.MinValue;
-
-    [GeneratedRegex(@"window\.__twilightBuildID\s*=\s*""([0-9a-fA-F-]{36})""")]
-    private static partial Regex TwilightBuildIdRegex();
 
     /// <summary>Runs one operation. Returns the "data" node, or null when Twitch returned errors or nothing.</summary>
     public async Task<JsonNode?> QueryAsync(GqlOperation op, JsonObject? variables, CancellationToken ct)
@@ -77,7 +68,6 @@ public sealed partial class GqlClient(HttpClient http, AuthService auth, ILogger
     private async Task<JsonNode?> SendAsync(JsonNode body, CancellationToken ct)
     {
         var state = auth.State;
-        var clientVersion = await GetClientVersionAsync(ct);
 
         for (var attempt = 1; ; attempt++)
         {
@@ -88,9 +78,11 @@ public sealed partial class GqlClient(HttpClient http, AuthService auth, ILogger
             request.Headers.TryAddWithoutValidation("Authorization", $"OAuth {state.AccessToken}");
             request.Headers.TryAddWithoutValidation("Client-Id", TwitchConstants.ClientId);
             request.Headers.TryAddWithoutValidation("Client-Session-Id", _clientSessionId);
-            request.Headers.TryAddWithoutValidation("Client-Version", clientVersion);
+            // Same header set as the Android app client in DevilXD's miner (no Client-Version there).
             request.Headers.TryAddWithoutValidation("X-Device-Id", state.DeviceId);
-            request.Headers.UserAgent.ParseAdd(TwitchConstants.BrowserUserAgent);
+            request.Headers.TryAddWithoutValidation("User-Agent", TwitchConstants.AppUserAgent);
+            request.Headers.TryAddWithoutValidation("Origin", TwitchConstants.ClientUrl);
+            request.Headers.TryAddWithoutValidation("Referer", TwitchConstants.ClientUrl);
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
             try
@@ -120,44 +112,6 @@ public sealed partial class GqlClient(HttpClient http, AuthService auth, ILogger
                 return null;
             }
         }
-    }
-
-    /// <summary>The web client's build id; Twitch is more suspicious of requests with a stale one.</summary>
-    private async Task<string> GetClientVersionAsync(CancellationToken ct)
-    {
-        if (DateTimeOffset.UtcNow - _clientVersionAt < ClientVersionMaxAge)
-            return _clientVersion;
-
-        await _versionLock.WaitAsync(ct);
-        try
-        {
-            if (DateTimeOffset.UtcNow - _clientVersionAt < ClientVersionMaxAge)
-                return _clientVersion;
-            _clientVersionAt = DateTimeOffset.UtcNow;
-            using var request = new HttpRequestMessage(HttpMethod.Get, TwitchConstants.WebUrl);
-            request.Headers.UserAgent.ParseAdd(TwitchConstants.BrowserUserAgent);
-            using var response = await http.SendAsync(request, ct);
-            var html = await response.Content.ReadAsStringAsync(ct);
-            var match = TwilightBuildIdRegex().Match(html);
-            if (match.Success)
-            {
-                _clientVersion = match.Groups[1].Value;
-                logger.LogDebug("Client version {Version}", _clientVersion);
-            }
-            else
-            {
-                logger.LogDebug("Client version not found on twitch.tv, keeping {Version}", _clientVersion);
-            }
-        }
-        catch (HttpRequestException ex)
-        {
-            logger.LogDebug("Client version refresh failed: {Message}", ex.Message);
-        }
-        finally
-        {
-            _versionLock.Release();
-        }
-        return _clientVersion;
     }
 
     internal static string Truncate(object? value, int max = 500)

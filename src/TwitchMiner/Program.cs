@@ -6,6 +6,8 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Console;
 using Microsoft.Extensions.Options;
 using TwitchMiner.Config;
+using TwitchMiner.Drops;
+using TwitchMiner.Logging;
 using TwitchMiner.Mining;
 using TwitchMiner.PubSub;
 using TwitchMiner.Twitch;
@@ -35,8 +37,13 @@ var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
 builder.Configuration.AddJsonFile(configPath, optional: false, reloadOnChange: true);
 builder.Configuration.AddEnvironmentVariables("TWITCHMINER_");
 
+var configDir = Path.GetDirectoryName(configPath)!;
+var dataDirSetting = builder.Configuration["dataDir"] ?? "data";
+var dataDir = Path.IsPathRooted(dataDirSetting) ? dataDirSetting : Path.Combine(configDir, dataDirSetting);
+
 builder.Logging.ClearProviders();
 builder.Logging.AddConfiguration(builder.Configuration.GetSection("Logging"));
+builder.Logging.AddProvider(new FileLoggerProvider(Path.Combine(dataDir, "logs")));
 builder.Logging.AddSimpleConsole(o =>
 {
     o.SingleLine = true;
@@ -49,14 +56,7 @@ builder.Logging.AddFilter("Microsoft", LogLevel.Warning);
 builder.Services.Configure<MinerOptions>(builder.Configuration);
 builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(10));
 
-builder.Services.AddSingleton(sp =>
-{
-    var options = sp.GetRequiredService<IOptions<MinerOptions>>().Value;
-    var dataDir = Path.IsPathRooted(options.DataDir)
-        ? options.DataDir
-        : Path.Combine(Path.GetDirectoryName(configPath)!, options.DataDir);
-    return new MinerPaths(dataDir);
-});
+builder.Services.AddSingleton(new MinerPaths(dataDir));
 
 // One pooled HttpClient for everything (GQL, playlists, segments, spade)
 builder.Services.AddSingleton(_ => new HttpClient(new SocketsHttpHandler
@@ -81,6 +81,7 @@ builder.Services.AddSingleton<HlsPlayback>();
 builder.Services.AddSingleton<SpadeReporter>();
 builder.Services.AddSingleton<WatchLoop>();
 builder.Services.AddSingleton<DropsClaimer>();
+builder.Services.AddSingleton<DropsHunter>();
 builder.Services.AddHostedService<MinerWorker>();
 
 using var host = builder.Build();

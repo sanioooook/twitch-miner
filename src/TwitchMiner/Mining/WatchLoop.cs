@@ -15,6 +15,7 @@ public sealed class WatchLoop(
     ChannelManager channels,
     HlsPlayback playback,
     SpadeReporter spade,
+    Drops.DropsHunter hunter,
     IOptionsMonitor<MinerOptions> options,
     ILogger<WatchLoop> logger)
 {
@@ -65,7 +66,7 @@ public sealed class WatchLoop(
         if (_watchedLogins is null || !logins.SequenceEqual(_watchedLogins))
         {
             _watchedLogins = logins;
-            logger.LogInformation("👀 Watching: {Channels}", logins.Length == 0 ? "nobody (no channel is live)" : string.Join(", ", watched));
+            logger.LogInformation("👀 Watching: {Channels}", logins.Length == 0 ? "nobody (no live channel to watch)" : string.Join(", ", watched));
         }
 
         foreach (var channel in watched)
@@ -81,11 +82,12 @@ public sealed class WatchLoop(
         }
     }
 
-    private static List<Channel> Select(IReadOnlyCollection<Channel> all, IReadOnlyList<Priority> priorities)
+    private List<Channel> Select(IReadOnlyCollection<Channel> all, IReadOnlyList<Priority> priorities)
     {
         var now = DateTimeOffset.UtcNow;
-        // Skip channels that went live less than 30 s ago: the API may not have the broadcast yet
-        var candidates = all.Where(c => c.IsOnline && now - c.OnlineAt > TimeSpan.FromSeconds(30))
+        // Skip channels that went live less than 30 s ago: the API may not have the broadcast yet.
+        // Channels found by the drops hunter are only watched through the Drops priority.
+        var candidates = all.Where(c => c.IsOnline && now - c.OnlineAt > TimeSpan.FromSeconds(30) && c.Source != ChannelSource.Drops)
             .OrderBy(c => c.Order).ToList();
         var selected = new List<Channel>(MaxWatched);
 
@@ -118,7 +120,12 @@ public sealed class WatchLoop(
                     break;
                 case Priority.Drops:
                     // Drops progress only counts on one channel at a time
-                    if (!selected.Any(c => c.HasDrops))
+                    if (hunter.IsEnabled)
+                    {
+                        if (hunter.Target is { IsOnline: true } target)
+                            Take([target]);
+                    }
+                    else if (!selected.Any(c => c.HasDrops))
                         Take(candidates.Where(c => c.HasDrops).Take(1));
                     break;
                 case Priority.Subscribed:
