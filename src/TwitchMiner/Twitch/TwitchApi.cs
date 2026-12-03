@@ -132,6 +132,24 @@ public sealed class TwitchApi(GqlClient gql, ILogger<TwitchApi> logger)
         return (signature, value);
     }
 
+    /// <summary>Places a bet. Returns null on success, otherwise Twitch's error code.</summary>
+    public async Task<string?> MakePredictionAsync(string eventId, string outcomeId, int points, string transactionId, CancellationToken ct)
+    {
+        var data = await gql.QueryAsync(GqlOperations.MakePrediction, new JsonObject
+        {
+            ["input"] = new JsonObject
+            {
+                ["eventID"] = eventId,
+                ["outcomeID"] = outcomeId,
+                ["points"] = points,
+                ["transactionID"] = transactionId,
+            },
+        }, ct);
+        if (data?["makePrediction"] is not { } result)
+            return "no response";
+        return result["error"]?["code"]?.GetValue<string>();
+    }
+
     // === Drops ===
 
     public async Task<JsonNode?> GetInventoryAsync(CancellationToken ct)

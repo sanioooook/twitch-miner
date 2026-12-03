@@ -24,6 +24,30 @@ public sealed class MinerOptions
 
     /// <summary>Drops by category: games to farm, the miner finds channels itself.</summary>
     public DropsOptions Drops { get; set; } = new();
+
+    /// <summary>Local web page with points charts and the miner's state.</summary>
+    public DashboardOptions Dashboard { get; set; } = new();
+
+    /// <summary>More Twitch accounts mined by this process, each with its own config file
+    /// (channels, drops, defaults...). Only read from the main config.json.</summary>
+    public List<AccountOptions> Accounts { get; set; } = [];
+}
+
+public sealed class AccountOptions
+{
+    /// <summary>Short name: the folder under accounts/ and the key on the dashboard.</summary>
+    public string Name { get; set; } = "";
+    /// <summary>Its config file, relative to the main config.json. Empty = accounts/{name}/config.json.</summary>
+    public string Config { get; set; } = "";
+    public bool Enabled { get; set; } = true;
+}
+
+public sealed class DashboardOptions
+{
+    public bool Enabled { get; set; } = true;
+    /// <summary>"localhost" = this PC only; "+" = every interface (needed in Docker).</summary>
+    public string Host { get; set; } = "localhost";
+    public int Port { get; set; } = 5012;
 }
 
 public sealed class DropsOptions
@@ -42,27 +66,112 @@ public sealed class DropsOptions
 public sealed class ChannelOptions
 {
     public string Login { get; set; } = "";
+    /// <summary>False = keep it in the list (and on the dashboard) but don't mine it at all.</summary>
+    public bool Enabled { get; set; } = true;
     public ChannelSettings? Settings { get; set; }
 }
 
 /// <summary>All nullable so a channel can override only what it sets.</summary>
 public sealed class ChannelSettings
 {
+    /// <summary>Take a watch slot (points for watching, streak, drops progress). False = only the
+    /// PubSub features: bonus chests, raids, moments, predictions, chat.</summary>
+    public bool? Watch { get; set; }
     public bool? ClaimBonus { get; set; }
     public bool? ClaimMoments { get; set; }
     public bool? FollowRaids { get; set; }
     public bool? WatchStreak { get; set; }
     public bool? ClaimDrops { get; set; }
+    /// <summary>Bet channel points on predictions (see <see cref="Bet"/>). Off by default.</summary>
+    public bool? MakePredictions { get; set; }
+    /// <summary>When to sit in the channel's IRC chat.</summary>
+    public ChatPresence? Chat { get; set; }
+    public BetSettings? Bet { get; set; }
 
     public ChannelSettings MergeOver(ChannelSettings defaults) => new()
     {
+        Watch = Watch ?? defaults.Watch ?? true,
         ClaimBonus = ClaimBonus ?? defaults.ClaimBonus ?? true,
         ClaimMoments = ClaimMoments ?? defaults.ClaimMoments ?? true,
         FollowRaids = FollowRaids ?? defaults.FollowRaids ?? true,
         WatchStreak = WatchStreak ?? defaults.WatchStreak ?? true,
         ClaimDrops = ClaimDrops ?? defaults.ClaimDrops ?? true,
+        MakePredictions = MakePredictions ?? defaults.MakePredictions ?? false,
+        Chat = Chat ?? defaults.Chat ?? ChatPresence.Online,
+        Bet = (Bet ?? new()).MergeOver(defaults.Bet ?? new()),
     };
 }
+
+public enum ChatPresence { Always, Online, Offline, Never }
+
+/// <summary>How to bet on a prediction. Same knobs as the Python miner.</summary>
+public sealed class BetSettings
+{
+    public BetStrategy? Strategy { get; set; }
+    /// <summary>Percent of the channel balance to bet.</summary>
+    public int? Percentage { get; set; }
+    /// <summary>Smart strategy: below this gap (in % of voters) between two outcomes, go for the higher odds.</summary>
+    public int? PercentageGap { get; set; }
+    public int? MaxPoints { get; set; }
+    /// <summary>Don't bet while the balance is at or below this.</summary>
+    public int? MinimumPoints { get; set; }
+    /// <summary>Never bet more than the biggest bettor on that outcome (minus 1-5 points).</summary>
+    public bool? StealthMode { get; set; }
+    /// <summary>When to bet: see <see cref="DelayMode"/>. Later = more data about how others voted.</summary>
+    public double? Delay { get; set; }
+    public BetDelayMode? DelayMode { get; set; }
+    /// <summary>Skip the bet unless this holds, e.g. { "by": "PercentageUsers", "where": "Gte", "value": 20 }.</summary>
+    public BetFilter? Filter { get; set; }
+
+    public BetSettings MergeOver(BetSettings defaults) => new()
+    {
+        Strategy = Strategy ?? defaults.Strategy ?? BetStrategy.Smart,
+        Percentage = Percentage ?? defaults.Percentage ?? 5,
+        PercentageGap = PercentageGap ?? defaults.PercentageGap ?? 20,
+        MaxPoints = MaxPoints ?? defaults.MaxPoints ?? 50_000,
+        MinimumPoints = MinimumPoints ?? defaults.MinimumPoints ?? 0,
+        StealthMode = StealthMode ?? defaults.StealthMode ?? false,
+        Delay = Delay ?? defaults.Delay ?? 6,
+        DelayMode = DelayMode ?? defaults.DelayMode ?? BetDelayMode.FromEnd,
+        Filter = Filter ?? defaults.Filter,
+    };
+}
+
+public enum BetStrategy
+{
+    /// <summary>The outcome most users voted for.</summary>
+    MostVoted,
+    /// <summary>The outcome with the highest odds (fewest points on it).</summary>
+    HighOdds,
+    /// <summary>The outcome with the highest odds percentage.</summary>
+    Percentage,
+    /// <summary>The outcome the single biggest bettor chose.</summary>
+    SmartMoney,
+    /// <summary>MostVoted, unless the vote is close (see PercentageGap): then HighOdds.</summary>
+    Smart,
+    Number1, Number2, Number3, Number4, Number5, Number6, Number7, Number8,
+}
+
+public enum BetDelayMode
+{
+    /// <summary>Bet Delay seconds after the prediction opens.</summary>
+    FromStart,
+    /// <summary>Bet Delay seconds before it closes.</summary>
+    FromEnd,
+    /// <summary>Bet when Delay (0..1) of the window has passed, e.g. 0.4.</summary>
+    Percentage,
+}
+
+public sealed class BetFilter
+{
+    public BetFilterKey By { get; set; }
+    public BetCondition Where { get; set; }
+    public double Value { get; set; }
+}
+
+public enum BetFilterKey { PercentageUsers, OddsPercentage, Odds, TopPoints, TotalUsers, TotalPoints, DecisionUsers, DecisionPoints }
+
+public enum BetCondition { Gt, Lt, Gte, Lte }
 
 public enum Priority
 {

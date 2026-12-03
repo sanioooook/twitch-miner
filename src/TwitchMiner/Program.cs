@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -59,33 +59,13 @@ builder.Logging.AddFilter<PrettyConsoleLoggerProvider>("System", LogLevel.Warnin
 builder.Services.Configure<MinerOptions>(builder.Configuration);
 builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(10));
 
-builder.Services.AddSingleton(new MinerPaths(dataDir));
+builder.Services.AddSingleton(new MinerPaths(dataDir, configPath));
 
-// One pooled HttpClient for everything (GQL, playlists, segments, spade)
-builder.Services.AddSingleton(_ => new HttpClient(new SocketsHttpHandler
-{
-    AutomaticDecompression = DecompressionMethods.All,
-    PooledConnectionLifetime = TimeSpan.FromMinutes(10),
-    ConnectTimeout = TimeSpan.FromSeconds(10),
-    MaxConnectionsPerServer = 8,
-})
-{
-    Timeout = TimeSpan.FromSeconds(20),
-});
-
-builder.Services.AddSingleton<AuthService>();
-builder.Services.AddSingleton<GqlClient>();
-builder.Services.AddSingleton<TwitchApi>();
-builder.Services.AddSingleton<PubSubPool>();
-builder.Services.AddSingleton<ChannelRegistry>();
-builder.Services.AddSingleton<ChannelManager>();
-builder.Services.AddSingleton<PubSubHandler>();
-builder.Services.AddSingleton<HlsPlayback>();
-builder.Services.AddSingleton<SpadeReporter>();
-builder.Services.AddSingleton<WatchLoop>();
-builder.Services.AddSingleton<DropsClaimer>();
-builder.Services.AddSingleton<DropsHunter>();
-builder.Services.AddHostedService<MinerWorker>();
+// Every account (main config + "accounts") gets its own services inside the supervisor
+builder.Services.AddSingleton<TwitchMiner.Accounts.AccountsSupervisor>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<TwitchMiner.Accounts.AccountsSupervisor>());
+builder.Services.AddSingleton<TwitchMiner.Dashboard.DashboardServer>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<TwitchMiner.Dashboard.DashboardServer>());
 
 using var host = builder.Build();
 Console.WriteLine($"TwitchMiner · config {configPath}");

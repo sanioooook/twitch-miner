@@ -1,0 +1,754 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Twitch Miner</title>
+<script src="https://cdn.jsdelivr.net/npm/apexcharts@3.54.1/dist/apexcharts.min.js"></script>
+<style>
+  :root {
+    --bg: #f6f6f8; --panel: #ffffff; --text: #1d1d22; --muted: #6b6b76; --line: #e3e3e8;
+    --accent: #7c4dff; --green: #1a9b5b; --red: #d64545; --yellow: #b7861b; --chip: #efeff3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f0f13; --panel: #18181d; --text: #e8e8ee; --muted: #8b8b96; --line: #2a2a31;
+      --accent: #a084ff; --green: #3ccf87; --red: #ff6b6b; --yellow: #e5b54a; --chip: #24242b;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0; }
+  header .meta { color: var(--muted); font-size: 13px; }
+  .accounts { display: flex; gap: 6px; flex-wrap: wrap; }
+  .tabs { display: flex; gap: 4px; margin-left: auto; align-items: center; }
+  .tabs button, .tabs select { height: 30px; box-sizing: border-box; }
+  main { padding: 16px 20px; }
+  @media (max-width: 860px) { main { padding: 12px 16px; } header { padding: 12px 16px; } }
+  .stats-grid { display: grid; grid-template-columns: 300px 1fr; gap: 16px; }
+  @media (max-width: 860px) { .stats-grid { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; min-width: 0; }
+  .panel + .panel { margin-top: 16px; }
+  .panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 2px 4px 10px; font-weight: 600; }
+  .channel { display: grid; grid-template-columns: 10px 1fr auto; gap: 8px; align-items: center; padding: 8px; border-radius: 8px; cursor: pointer; }
+  .channel:hover { background: var(--chip); }
+  .channel.active { background: var(--chip); outline: 1px solid var(--accent); }
+  .channel.off { opacity: .55; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); opacity: .5; flex: none; }
+  .dot.on { background: var(--green); opacity: 1; }
+  .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sub { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pts { text-align: right; font-variant-numeric: tabular-nums; }
+  .gain { color: var(--green); font-size: 12px; }
+  .tag { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 6px; background: var(--chip); color: var(--muted); margin-left: 4px; font-weight: 500; }
+  .tag.watch { color: var(--accent); }
+  .tag.streak { color: var(--yellow); }
+  .archived { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+  .toolbar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+  .toolbar .title { font-weight: 600; font-size: 16px; margin-right: auto; }
+  button, select, input[type=text], input[type=number] {
+    background: var(--chip); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; font: inherit; font-size: 13px; }
+  button { cursor: pointer; }
+  button.on { border-color: var(--accent); color: var(--accent); }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.danger { color: var(--red); }
+  button:disabled { opacity: .5; cursor: default; }
+  input[type=number] { width: 90px; }
+  .stats { display: flex; gap: 18px; flex-wrap: wrap; color: var(--muted); font-size: 13px; margin: 4px 0 8px; }
+  .stats b { color: var(--text); font-variant-numeric: tabular-nums; }
+  #chart { min-height: 360px; }
+  .campaign { padding: 8px 4px; border-top: 1px solid var(--line); }
+  .campaign:first-of-type { border-top: 0; }
+  .drop { display: grid; grid-template-columns: 1fr 120px 90px; gap: 8px; align-items: center; font-size: 13px; padding: 2px 0; }
+  .bar { height: 6px; background: var(--chip); border-radius: 3px; overflow: hidden; }
+  .bar > div { height: 100%; background: var(--accent); }
+  .bar.done > div { background: var(--green); }
+  .right { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .empty { color: var(--muted); padding: 8px 4px; }
+  .grid2 { display: grid; gap: 16px; align-content: start; }
+  .banner { background: var(--panel); border: 1px solid var(--yellow); border-radius: 10px; padding: 12px; margin-bottom: 16px; }
+  .banner a { color: var(--accent); word-break: break-all; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .grow { flex: 1; min-width: 200px; }
+  .search { position: relative; }
+  .search input { width: 100%; padding: 8px 12px; font-size: 14px; }
+  .suggest { position: absolute; z-index: 5; left: 0; right: 0; top: calc(100% + 4px); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.25); overflow: hidden; }
+  .suggest div.item { display: grid; grid-template-columns: 32px 1fr auto; gap: 10px; align-items: center; padding: 8px 10px; cursor: pointer; }
+  .suggest div.item:hover, .suggest div.item.sel { background: var(--chip); }
+  .suggest img { width: 32px; height: 32px; border-radius: 50%; }
+  .live { color: var(--red); font-size: 11px; font-weight: 600; }
+  .ch { border-top: 1px solid var(--line); padding: 10px 4px; }
+  .ch:first-child { border-top: 0; }
+  .ch.off .feats, .ch.off .chname { opacity: .45; }
+  .chhead { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .chname { font-weight: 600; min-width: 140px; }
+  .feats { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .feat { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; height: 26px; box-sizing: border-box; padding: 0 8px; border-radius: 999px; background: var(--chip); border: 1px solid var(--line); cursor: pointer; user-select: none; }
+  .feat input { margin: 0; accent-color: var(--accent); }
+  .feat.explicit { border-color: var(--accent); }
+  .feat select { height: 22px; padding: 0 2px; font-size: 12px; border: 0; background: transparent; color: inherit; }
+  .switch { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+  .switch input { accent-color: var(--green); width: 16px; height: 16px; }
+  .bet { margin: 8px 0 0; padding: 10px; background: var(--chip); border-radius: 8px; font-size: 12px; }
+  .presets { display: flex; gap: 4px; flex-wrap: wrap; }
+  .presets button { background: var(--panel); }
+  .presets button:disabled { cursor: default; }
+  .presets button:disabled:not(.on) { opacity: .45; }
+  .presets button.on:disabled { opacity: 1; }
+  .summary { margin: 8px 2px; font-size: 13px; color: var(--text); }
+  .bet details summary { cursor: pointer; color: var(--muted); }
+  .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 14px; margin-top: 8px; }
+  .fields label { display: grid; gap: 3px; color: var(--muted); align-content: end; }
+  .fields label.wide { grid-column: 1 / -1; }
+  .fields label.check { display: flex; align-items: center; gap: 6px; color: var(--text); }
+  .fields input[type=number], .fields select { width: 100%; height: 30px; box-sizing: border-box; background: var(--panel); }
+  .fields label.wide { align-content: start; }
+  .spacer { margin-left: auto; }
+  .hint { color: var(--muted); font-size: 12px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .chips span { background: var(--chip); border: 1px solid var(--line); border-radius: 999px; padding: 2px 4px 2px 10px; font-size: 13px; }
+  .chips span button { border: 0; background: transparent; padding: 0 6px; color: var(--muted); }
+  .prio { display: grid; gap: 4px; }
+  .pr { display: grid; grid-template-columns: 22px 1fr auto; gap: 8px; align-items: center; padding: 6px 8px; background: var(--chip); border: 1px solid var(--line); border-radius: 8px; }
+  .pr.off { background: transparent; }
+  .pr.off label { opacity: .6; }
+  .pr .n { width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 12px; font-weight: 600; display: grid; place-items: center; }
+  .pr.off .n { background: transparent; border: 1px dashed var(--line); box-sizing: border-box; }
+  .pr label { display: grid; grid-template-columns: auto 1fr; column-gap: 6px; align-items: center; cursor: pointer; font-size: 13px; }
+  .pr label input { margin: 0; accent-color: var(--accent); }
+  .pr label .hint { grid-column: 2; }
+  .pr .mv { display: flex; gap: 2px; }
+  .pr .mv button { width: 26px; height: 26px; padding: 0; }
+  .prio .sep { margin: 6px 2px 0; }
+  #saved { font-size: 12px; color: var(--muted); }
+  #saved.err { color: var(--red); }
+  .settings-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; }
+  @media (max-width: 1000px) { .settings-grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Twitch Miner</h1>
+  <div class="accounts" id="accounts"></div>
+  <span class="meta" id="meta"></span>
+  <div class="tabs">
+    <button data-tab="stats" data-i18n="tab.stats"></button>
+    <button data-tab="settings" data-i18n="tab.settings"></button>
+    <select id="lang" aria-label="Language"></select>
+  </div>
+</header>
+<main>
+  <div id="login" class="banner" hidden></div>
+
+  <div id="tab-stats" class="stats-grid">
+    <section class="panel">
+      <h2 data-i18n="channels"></h2>
+      <div id="channels"></div>
+      <div id="archived" class="archived" hidden></div>
+    </section>
+    <div class="grid2">
+      <section class="panel">
+        <div class="toolbar">
+          <span class="title" id="chartTitle"></span>
+          <button data-days="1" data-i18n="range.day"></button>
+          <button data-days="7" data-i18n="range.week"></button>
+          <button data-days="30" data-i18n="range.month"></button>
+          <button data-days="0" data-i18n="range.all"></button>
+        </div>
+        <div class="stats" id="stats"></div>
+        <div id="chart"></div>
+      </section>
+      <section class="panel">
+        <h2 data-i18n="campaigns"></h2>
+        <div id="campaigns"></div>
+      </section>
+    </div>
+  </div>
+
+  <div id="tab-settings" class="settings-grid" hidden>
+    <div>
+      <section class="panel">
+        <div class="toolbar"><span class="title" data-i18n="channels"></span><span id="saved"></span></div>
+        <div class="search">
+          <input type="text" id="search" data-i18n-ph="search.placeholder" autocomplete="off">
+          <div class="suggest" id="suggest" hidden></div>
+        </div>
+        <p class="hint" data-i18n="channels.hint"></p>
+        <div id="chlist"></div>
+      </section>
+      <section class="panel">
+        <h2 data-i18n="defaults.title"></h2>
+        <div id="defaults"></div>
+      </section>
+    </div>
+    <div>
+      <section class="panel">
+        <h2 data-i18n="games.title"></h2>
+        <div class="chips" id="games"></div>
+        <div class="row" style="margin-top:8px">
+          <input type="text" id="gameInput" class="grow" data-i18n-ph="games.placeholder">
+          <button id="gameAdd" data-i18n="add"></button>
+        </div>
+        <p class="hint" data-i18n="games.hint"></p>
+      </section>
+      <section class="panel">
+        <h2 data-i18n="prio.title"></h2>
+        <div class="prio" id="prio"></div>
+        <p class="hint" data-i18n="prio.hint"></p>
+        <label class="switch" style="margin-top:6px"><input type="checkbox" id="followers"> <span data-i18n="followers"></span></label>
+      </section>
+      <section class="panel">
+        <h2 data-i18n="accounts.title"></h2>
+        <div id="acclist"></div>
+        <div class="row" style="margin-top:8px">
+          <input type="text" id="accName" class="grow" data-i18n-ph="accounts.placeholder">
+          <button id="accAdd" data-i18n="accounts.add"></button>
+        </div>
+        <p class="hint" data-i18n="accounts.hint"></p>
+      </section>
+    </div>
+  </div>
+</main>
+
+<script>
+// ---------- translations ----------
+// Dictionaries live in Dashboard/i18n/<code>.json (served at /i18n/<code>.json). Same keys in every
+// language; a missing key falls back to English. {name} = placeholder.
+const LANG_NAMES = {
+  en: "English", uk: "Українська", ru: "Русский", de: "Deutsch", fr: "Français", es: "Español",
+  it: "Italiano", pl: "Polski", pt: "Português", tr: "Türkçe", ja: "日本語", zh: "中文", ko: "한국어",
+};
+const LANGS = Object.keys(LANG_NAMES);
+const I18N = {};
+
+async function loadLang(code) {
+  if (I18N[code]) return;
+  try { I18N[code] = await (await fetch(`/i18n/${code}.json`)).json(); }
+  catch { I18N[code] = {}; }
+}
+
+const store = { get(k, d) { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { } } };
+function detectLang() {
+  const saved = store.get("lang", null);
+  if (LANGS.includes(saved)) return saved;
+  for (const l of navigator.languages ?? [navigator.language]) {
+    const code = (l || "").slice(0, 2).toLowerCase();
+    if (LANGS.includes(code)) return code;
+  }
+  return "en";
+}
+let lang = detectLang();
+
+/** Translated text; vars fill {name} placeholders (already-escaped HTML is the caller's business). */
+function t(key, vars = {}) {
+  const text = I18N[lang]?.[key] ?? I18N.en?.[key] ?? key;
+  return text.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
+}
+
+function applyStatic() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll("[data-i18n]").forEach(el => el.textContent = t(el.dataset.i18n));
+  document.querySelectorAll("[data-i18n-ph]").forEach(el => el.placeholder = t(el.dataset.i18nPh));
+  $("lang").innerHTML = LANGS.map(l => `<option value="${l}" ${l === lang ? "selected" : ""}>${LANG_NAMES[l]}</option>`).join("");
+}
+</script>
+
+<script>
+const $ = id => document.getElementById(id);
+const fmt = n => Number(n).toLocaleString(lang);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const date = ms => new Date(ms).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" });
+
+let account = store.get("account", "main"), tab = store.get("tab", "stats");
+let selected = store.get("login", null), days = Number(store.get("days", 7)), chart = null;
+let accounts = [], cfg = null, saveTimer = null, lastStatus = null, lastSeries = null;
+
+$("lang").onchange = async () => {
+  lang = $("lang").value; store.set("lang", lang);
+  await loadLang(lang);
+  applyStatic();
+  $("login").innerHTML = "";
+  renderAccounts(); if (lastStatus) renderStatus(lastStatus); if (lastSeries) renderSeries(lastSeries);
+  renderSettings();
+};
+
+async function api(path, opts = {}) {
+  const sep = path.includes("?") ? "&" : "?";
+  const r = await fetch(`${path}${sep}account=${encodeURIComponent(account)}`, {
+    ...opts, headers: opts.body ? { "Content-Type": "application/json" } : undefined });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error || r.statusText);
+  return data;
+}
+
+// ---------- accounts & tabs ----------
+async function loadAccounts() {
+  accounts = await (await fetch("/api/accounts")).json();
+  const usable = a => a.running || a.loginUrl;
+  if (!accounts.some(a => a.key === account && usable(a))) {
+    const first = accounts.find(usable) ?? accounts[0];
+    if (first) account = first.key;
+  }
+  renderAccounts();
+}
+
+function renderAccounts() {
+  $("accounts").innerHTML = accounts.length > 1 ? accounts.map(a => `
+    <button class="${a.key === account ? "on" : ""}" data-acc="${esc(a.key)}">
+      ${esc(a.login ?? a.key)}${a.loginUrl ? " ⚠" : ""}${a.disabled ? ` (${t("accounts.off")})` : ""}</button>`).join("") : "";
+  document.querySelectorAll("[data-acc]").forEach(b => b.onclick = () => switchAccount(b.dataset.acc));
+
+  const me = accounts.find(a => a.key === account);
+  $("login").hidden = !me?.loginUrl;
+  if (me?.loginUrl && !$("loginPaste")) {
+    $("login").innerHTML = `<b>${esc(t("login.title", { name: me.key }))}</b>
+      <ol style="margin:6px 0 8px;padding-left:20px">
+        <li>${t("login.step1", { url: esc(me.loginUrl) })}</li>
+        <li>${esc(t("login.step2"))}</li>
+      </ol>
+      <div class="row"><input type="text" id="loginPaste" class="grow" placeholder="https://www.twitch.tv/#access_token=…">
+        <button class="primary" id="loginSend">${esc(t("login.button"))}</button></div>`;
+    $("loginSend").onclick = async () => {
+      await api("/api/login", { method: "POST", body: JSON.stringify({ url: $("loginPaste").value }) });
+      $("login").textContent = t("login.checking");
+      setTimeout(refresh, 3000);
+    };
+  }
+  renderAccountList();
+}
+
+function switchAccount(key) {
+  account = key; store.set("account", key);
+  selected = null; cfg = null; $("login").innerHTML = "";
+  refresh();
+}
+
+function showTab(next) {
+  tab = next; store.set("tab", next);
+  document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === next));
+  $("tab-stats").hidden = next !== "stats";
+  $("tab-settings").hidden = next !== "settings";
+  if (next === "settings") loadConfig(); else loadSeries();
+}
+document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => showTab(b.dataset.tab));
+
+// ---------- statistics ----------
+const markColor = type => ({ WIN: css("--green"), LOSE: css("--red"), REFUND: css("--muted"),
+  PREDICTION_MADE: css("--accent"), WATCH_STREAK: css("--yellow") }[type] || css("--muted"));
+
+function ago(ms) {
+  const m = Math.round(ms / 60000);
+  return m < 60 ? t("min", { n: m }) : m < 1440 ? t("hmin", { h: Math.floor(m / 60), m: m % 60 }) : t("days", { n: Math.floor(m / 1440) });
+}
+
+async function loadStatus() {
+  lastStatus = await api("/api/status");
+  renderStatus(lastStatus);
+}
+
+function renderStatus(s) {
+  $("meta").textContent = `${s.user ?? t("notLoggedIn")} · ${t("running", { time: ago(s.now - s.startedAt) })}`;
+  const all = [...s.channels.map(c => c.login), ...s.disabled, ...s.archived];
+  if (!selected || !all.includes(selected)) selected = all[0] ?? null;
+
+  $("channels").innerHTML = s.channels.map(c => `
+    <div class="channel ${c.login === selected ? "active" : ""}" data-login="${esc(c.login)}">
+      <span class="dot ${c.online ? "on" : ""}"></span>
+      <div style="min-width:0">
+        <div class="name">${esc(c.login)}${c.watching ? `<span class="tag watch">${t("tag.watching")}</span>` : ""}${c.streakMissing ? `<span class="tag streak">${t("tag.streak")}</span>` : ""}${c.source === "Drops" ? `<span class="tag">${t("tag.drops")}</span>` : ""}</div>
+        <div class="sub" title="${esc(c.title)}">${c.online ? esc(c.game ?? t("live")) : t("offline")}</div>
+      </div>
+      <div class="pts">${fmt(c.points)}${c.gained ? `<div class="gain">+${fmt(c.gained)}</div>` : ""}</div>
+    </div>`).join("") + s.disabled.map(l => `
+    <div class="channel off ${l === selected ? "active" : ""}" data-login="${esc(l)}">
+      <span class="dot"></span><div><div class="name">${esc(l)}</div><div class="sub">${t("switchedOff")}</div></div><div></div>
+    </div>`).join("") || `<div class="empty">${t("noChannels")}</div>`;
+
+  $("archived").hidden = s.archived.length === 0;
+  $("archived").innerHTML = `<h2>${t("historyOnly")}</h2>` + s.archived.map(l => `
+    <div class="channel ${l === selected ? "active" : ""}" data-login="${esc(l)}"><span class="dot"></span><div class="name">${esc(l)}</div><div></div></div>`).join("");
+
+  $("campaigns").innerHTML = s.campaigns.map(c => `
+    <div class="campaign">
+      <div><b>${esc(c.game)}</b> · ${esc(c.name)} <span class="sub">${t("until", { date: date(c.endAt) })}${c.linked ? "" : " · " + t("notLinked")}</span></div>
+      ${c.drops.map(d => {
+        const pct = d.required ? Math.min(100, 100 * d.current / d.required) : 0;
+        return `<div class="drop"><span>${esc(d.name)}</span>
+          <div class="bar ${d.claimed ? "done" : ""}"><div style="width:${d.claimed ? 100 : pct}%"></div></div>
+          <span class="right">${d.claimed ? t("claimed") : t("minOf", { a: d.current, b: d.required })}</span></div>`;
+      }).join("")}
+    </div>`).join("") || `<div class="empty">${t("noCampaigns")}</div>`;
+
+  document.querySelectorAll("#tab-stats .channel").forEach(el => el.onclick = () => select(el.dataset.login));
+}
+
+async function loadSeries() {
+  document.querySelectorAll("button[data-days]").forEach(b => b.classList.toggle("on", Number(b.dataset.days) === days));
+  $("chartTitle").textContent = selected ?? "";
+  if (!selected || tab !== "stats") return;
+  lastSeries = await api(`/api/series?login=${encodeURIComponent(selected)}&days=${days}`);
+  renderSeries(lastSeries);
+}
+
+function renderSeries(s) {
+  const data = s.series.map(([x, y, z]) => ({ x, y, z }));
+  const first = data[0]?.y, last = data.at(-1)?.y;
+  const sum = type => s.annotations.filter(a => a.type === type).length;
+  $("stats").innerHTML = data.length
+    ? `<span>${t("stat.balance")} <b>${fmt(last)}</b></span><span>${t("stat.change")} <b>${last - first >= 0 ? "+" : ""}${fmt(last - first)}</b></span>` +
+      `<span>${t("stat.bets")} <b>${sum("PREDICTION_MADE")}</b> ${t("stat.betsDetail", { w: sum("WIN"), l: sum("LOSE") })}</span><span>${t("stat.streaks")} <b>${sum("WATCH_STREAK")}</b></span>`
+    : `<span>${t("noData")}</span>`;
+
+  const annotations = s.annotations.slice(-150).map(a => ({
+    x: a.x, borderColor: markColor(a.type), strokeDashArray: a.type === "WATCH_STREAK" ? 3 : 0,
+    // Streaks happen every stream: a thin line is enough, labels would bury the bets
+    label: a.type === "WATCH_STREAK" ? { text: "" } : { text: a.text.length > 40 ? a.text.slice(0, 39) + "…" : a.text, orientation: "vertical",
+      borderColor: markColor(a.type), style: { color: "#fff", background: markColor(a.type), fontSize: "10px" } },
+  }));
+  if (chart) { chart.destroy(); chart = null; }
+  if (typeof ApexCharts === "undefined") { $("chart").textContent = t("chart.noLib"); return; }
+  chart = new ApexCharts($("chart"), {
+    chart: { type: "area", height: 380, background: "transparent", foreColor: css("--muted"), animations: { enabled: false },
+      zoom: { type: "x", enabled: true, autoScaleYaxis: true }, toolbar: { tools: { download: false } } },
+    theme: { mode: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light" },
+    series: [{ name: t("chart.points"), data }],
+    colors: [css("--accent")],
+    stroke: { curve: "stepline", width: 2 },
+    fill: { type: "gradient", gradient: { opacityFrom: .35, opacityTo: .02 } },
+    dataLabels: { enabled: false },
+    grid: { borderColor: css("--line") },
+    xaxis: { type: "datetime", labels: { datetimeUTC: false,
+      formatter: (v, ts) => new Date(ts ?? v).toLocaleDateString(lang, days === 1 ? { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short" }) } },
+    yaxis: { labels: { formatter: v => fmt(Math.round(v)) } },
+    annotations: { xaxis: annotations },
+    tooltip: { custom: ({ dataPointIndex }) => { const p = data[dataPointIndex];
+      return `<div style="padding:6px 10px">${date(p.x)}<br><b>${fmt(p.y)}</b> ${esc(p.z)}</div>`; } },
+    noData: { text: t("noData") },
+  });
+  chart.render();
+}
+
+function select(login) {
+  selected = login; store.set("login", login);
+  document.querySelectorAll("#tab-stats .channel").forEach(el => el.classList.toggle("active", el.dataset.login === login));
+  loadSeries();
+}
+
+document.querySelectorAll("button[data-days]").forEach(b => b.onclick = () => {
+  days = Number(b.dataset.days); store.set("days", days); loadSeries();
+});
+
+// ---------- settings ----------
+const BUILTIN = { watch: true, claimBonus: true, claimMoments: true, followRaids: true, watchStreak: true, claimDrops: true, makePredictions: false, chat: "Online" };
+const BET_BUILTIN = { strategy: "Smart", percentage: 5, percentageGap: 20, maxPoints: 50000, minimumPoints: 0, stealthMode: false, delay: 6, delayMode: "FromEnd" };
+const FEATURES = ["watch", "watchStreak", "claimBonus", "claimMoments", "followRaids", "claimDrops", "makePredictions"];
+const PRIORITIES = ["Drops", "Streak", "Order", "Subscribed", "PointsAscending", "PointsDescending"];
+const STRATEGIES = ["MostVoted", "HighOdds", "Percentage", "SmartMoney", "Smart", "Number1", "Number2", "Number3", "Number4", "Number5", "Number6", "Number7", "Number8"];
+const strategyName = s => s.startsWith("Number") ? t("s.Number", { n: s.slice(6) }) : t("s." + s);
+
+async function loadConfig() {
+  try {
+    cfg = await api("/api/config");
+  } catch (e) { $("chlist").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  cfg.channels ??= []; cfg.defaults ??= {}; cfg.drops ??= {}; cfg.drops.games ??= [];
+  cfg.priority = cfg.priority?.length ? cfg.priority : ["Streak", "Drops", "Order"];
+  renderSettings();
+}
+
+const defaultOf = key => cfg.defaults[key] ?? BUILTIN[key];
+const betDefaultOf = key => cfg.defaults.bet?.[key] ?? BET_BUILTIN[key];
+const valueOf = (ch, key) => ch.settings?.[key] ?? defaultOf(key);
+const betOf = (ch, key) => ch.settings?.bet?.[key] ?? betDefaultOf(key);
+
+function setFeature(ch, key, value) {
+  ch.settings ??= {};
+  if (value === defaultOf(key)) delete ch.settings[key]; else ch.settings[key] = value;
+  if (!Object.keys(ch.settings).length) delete ch.settings;
+}
+function setBet(ch, key, value) {
+  ch.settings ??= {}; ch.settings.bet ??= {};
+  if (value === betDefaultOf(key)) delete ch.settings.bet[key]; else ch.settings.bet[key] = value;
+  if (!Object.keys(ch.settings.bet).length) delete ch.settings.bet;
+  if (!Object.keys(ch.settings).length) delete ch.settings;
+}
+
+function featureChips(get, explicit) {
+  return FEATURES.map(key => `
+    <label class="feat ${explicit(key) ? "explicit" : ""}" title="${esc(t("f." + key + ".hint"))}">
+      <input type="checkbox" data-f="${key}" ${get(key) ? "checked" : ""}> ${esc(t("f." + key))}</label>`).join("") + `
+    <label class="feat ${explicit("chat") ? "explicit" : ""}" title="${esc(t("f.chat.hint"))}">${esc(t("f.chat"))}
+      <select data-f="chat">${["Always", "Online", "Offline", "Never"].map(v => `<option value="${v}" ${get("chat") === v ? "selected" : ""}>${esc(t("chat." + v))}</option>`).join("")}</select></label>`;
+}
+
+// Bet presets: a starting point, every field stays editable under "Fine-tune"
+const BET_PRESETS = {
+  careful:    { strategy: "MostVoted",  percentage: 2,  maxPoints: 5000,  minimumPoints: 20000, delayMode: "FromEnd", delay: 6, stealthMode: true,  percentageGap: 20 },
+  balanced:   { strategy: "Smart",      percentage: 5,  maxPoints: 20000, minimumPoints: 5000,  delayMode: "FromEnd", delay: 6, stealthMode: false, percentageGap: 20 },
+  aggressive: { strategy: "SmartMoney", percentage: 10, maxPoints: 50000, minimumPoints: 0,     delayMode: "FromEnd", delay: 3, stealthMode: false, percentageGap: 20 },
+};
+const presetOf = get => Object.keys(BET_PRESETS).find(k => Object.entries(BET_PRESETS[k]).every(([key, v]) => get(key) === v)) ?? "custom";
+const pickKey = strategy => strategy.startsWith("Number") ? "Number" : strategy;
+
+/** One sentence that says what the bot will do with these settings. */
+function betSummary(get) {
+  const mode = get("delayMode"), delay = get("delay");
+  const when = mode === "Percentage" ? t("sum.whenPct", { n: Math.round(delay * 100) })
+    : mode === "FromStart" ? t("sum.whenStart", { n: delay }) : t("sum.whenEnd", { n: delay });
+  const strategy = get("strategy");
+  let text = t("sum.main", { pct: get("percentage"), max: fmt(get("maxPoints")), when,
+    pick: t("pick." + pickKey(strategy), { n: strategy.slice(6) }) });
+  if (get("minimumPoints") > 0) text += " " + t("sum.min", { n: fmt(get("minimumPoints")) });
+  if (get("stealthMode")) text += " " + t("sum.stealth");
+  return text;
+}
+
+function betEditor(get, open) {
+  const preset = presetOf(get);
+  const mode = get("delayMode");
+  const num = (key, extra = "") => `<label>${esc(t("bet." + key))}<input type="number" step="1" min="0" data-b="${key}" value="${esc(get(key))}" ${extra}></label>`;
+  const options = (values, current, name) => values.map(v => `<option value="${v}" ${current === v ? "selected" : ""}>${esc(name(v))}</option>`).join("");
+  const delay = mode === "Percentage"
+    ? `<label>${esc(t("bet.delayPct"))}<input type="number" step="1" min="0" max="100" data-b="delay" data-scale="100" value="${Math.round(get("delay") * 100)}"></label>`
+    : `<label>${esc(t("bet.delaySec"))}<input type="number" step="1" min="0" data-b="delay" value="${esc(get("delay"))}"></label>`;
+  return `<div class="bet">
+    <div class="presets">${[...Object.keys(BET_PRESETS), "custom"].map(k => `
+      <button type="button" class="${preset === k ? "on" : ""}" ${k === "custom" ? "disabled" : `data-preset="${k}"`} title="${esc(t("preset." + k + ".hint"))}">${esc(t("preset." + k))}</button>`).join("")}</div>
+    <div class="summary">${esc(betSummary(get))}</div>
+    <details ${open ? "open" : ""}><summary>${esc(t("bet.fine"))}</summary>
+      <div class="fields">
+        <label class="wide">${esc(t("bet.strategy"))}<select data-b="strategy">${options(STRATEGIES, get("strategy"), strategyName)}</select>
+          <span class="hint">${esc(t("pickHint." + pickKey(get("strategy"))))}</span></label>
+        ${num("percentage", 'max="100"')}
+        ${num("maxPoints")}
+        ${num("minimumPoints")}
+        <label>${esc(t("bet.delayMode"))}<select data-b="delayMode">${options(["FromEnd", "FromStart", "Percentage"], mode, v => t("d." + v))}</select></label>
+        ${delay}
+        ${get("strategy") === "Smart" ? num("percentageGap", 'max="100"') : ""}
+        <label class="check wide"><input type="checkbox" data-b="stealthMode" ${get("stealthMode") ? "checked" : ""}> ${esc(t("bet.stealthMode"))}</label>
+      </div>
+    </details>
+  </div>`;
+}
+
+const betValue = el => el.type === "checkbox" ? el.checked
+  : el.type === "number" ? Number(el.value) / Number(el.dataset.scale ?? 1) : el.value;
+
+const openBets = {};
+
+/** Wires a bet editor: field edits and preset buttons go through set(key, value). */
+function bindBet(container, set) {
+  container.querySelectorAll("[data-b]").forEach(el => el.onchange = () => { set(el.dataset.b, betValue(el)); changed(); });
+  container.querySelectorAll("[data-preset]").forEach(el => el.onclick = () => {
+    for (const [key, v] of Object.entries(BET_PRESETS[el.dataset.preset])) set(key, v);
+    changed();
+  });
+  container.querySelectorAll("details").forEach(d => d.ontoggle = () => openBets[container.dataset.betKey] = d.open);
+}
+
+function renderSettings() {
+  if (!cfg) return;
+  $("chlist").innerHTML = cfg.channels.map((ch, i) => {
+    const on = ch.enabled !== false;
+    return `<div class="ch ${on ? "" : "off"}" data-i="${i}">
+      <div class="chhead">
+        <label class="switch" title="${esc(t("ch.toggle"))}"><input type="checkbox" data-act="enabled" ${on ? "checked" : ""}></label>
+        <span class="chname">${esc(ch.login)}</span>
+        <span class="spacer"></span>
+        <button data-act="up" ${i === 0 ? "disabled" : ""} title="${esc(t("ch.up"))}">↑</button>
+        <button data-act="down" ${i === cfg.channels.length - 1 ? "disabled" : ""} title="${esc(t("ch.down"))}">↓</button>
+        <button data-act="remove" class="danger" title="${esc(t("ch.remove"))}">✕</button>
+      </div>
+      <div class="feats">${featureChips(k => valueOf(ch, k), k => ch.settings?.[k] !== undefined)}</div>
+      ${valueOf(ch, "makePredictions") ? `<div data-bet-key="${esc(ch.login)}">${betEditor(k => betOf(ch, k), openBets[ch.login])}</div>` : ""}
+    </div>`;
+  }).join("") || `<div class="empty">${t("channels.empty")}</div>`;
+
+  document.querySelectorAll("#chlist .ch").forEach(row => {
+    const ch = cfg.channels[Number(row.dataset.i)];
+    row.querySelectorAll("[data-f]").forEach(el => el.onchange = () => {
+      setFeature(ch, el.dataset.f, el.type === "checkbox" ? el.checked : el.value); changed();
+    });
+    const bet = row.querySelector("[data-bet-key]");
+    if (bet) bindBet(bet, (key, v) => setBet(ch, key, v));
+    row.querySelectorAll("[data-act]").forEach(el => {
+      const handler = () => {
+        const i = Number(row.dataset.i);
+        switch (el.dataset.act) {
+          case "enabled": if (el.checked) delete ch.enabled; else ch.enabled = false; break;
+          case "up": [cfg.channels[i - 1], cfg.channels[i]] = [cfg.channels[i], cfg.channels[i - 1]]; break;
+          case "down": [cfg.channels[i + 1], cfg.channels[i]] = [cfg.channels[i], cfg.channels[i + 1]]; break;
+          case "remove": if (!confirm(t("ch.removeConfirm", { login: ch.login }))) return; cfg.channels.splice(i, 1); break;
+        }
+        changed();
+      };
+      if (el.type === "checkbox") el.onchange = handler; else el.onclick = handler;
+    });
+  });
+
+  // defaults
+  const d = cfg.defaults;
+  $("defaults").innerHTML = `<div class="feats">${featureChips(k => defaultOf(k), k => d[k] !== undefined)}</div>
+    <p class="hint">${esc(t("defaults.bet"))}</p><div data-bet-key="*defaults">${betEditor(k => betDefaultOf(k), openBets["*defaults"])}</div>`;
+  $("defaults").querySelectorAll("[data-f]").forEach(el => el.onchange = () => {
+    const key = el.dataset.f, v = el.type === "checkbox" ? el.checked : el.value;
+    if (v === BUILTIN[key]) delete d[key]; else d[key] = v; changed();
+  });
+  bindBet($("defaults").querySelector("[data-bet-key]"), (key, v) => {
+    d.bet ??= {};
+    if (v === BET_BUILTIN[key]) delete d.bet[key]; else d.bet[key] = v;
+    if (!Object.keys(d.bet).length) delete d.bet;
+  });
+
+  // games
+  $("games").innerHTML = cfg.drops.games.map((g, i) => `<span>${esc(g)}<button data-g="${i}" title="${esc(t("remove"))}">✕</button></span>`).join("")
+    || `<span class="hint" style="border:0;background:none">${t("games.empty")}</span>`;
+  $("games").querySelectorAll("[data-g]").forEach(b => b.onclick = () => { cfg.drops.games.splice(Number(b.dataset.g), 1); changed(); });
+
+  // priority
+  // Active rules numbered in the order they fill the watch slots, unused ones below
+  const unused = PRIORITIES.filter(p => !cfg.priority.includes(p));
+  const rule = (p, i) => {
+    const on = i >= 0, last = i === cfg.priority.length - 1;
+    return `<div class="pr ${on ? "" : "off"}">
+      <span class="n">${on ? i + 1 : ""}</span>
+      <label><input type="checkbox" data-p="${p}" ${on ? "checked" : ""}><b>${esc(t("p." + p))}</b>
+        <span class="hint">${esc(t("pd." + p))}</span></label>
+      <span class="mv">${on ? `
+        <button data-mv="${p}" data-d="-1" title="${esc(t("prio.earlier"))}" ${i === 0 ? "disabled" : ""}>↑</button>
+        <button data-mv="${p}" data-d="1" title="${esc(t("prio.later"))}" ${last ? "disabled" : ""}>↓</button>` : ""}</span>
+    </div>`;
+  };
+  $("prio").innerHTML = cfg.priority.map(rule).join("")
+    + (unused.length ? `<div class="hint sep">${esc(t("prio.unused"))}</div>` + unused.map(p => rule(p, -1)).join("") : "");
+  $("prio").querySelectorAll("[data-p]").forEach(el => el.onchange = () => {
+    cfg.priority = el.checked ? [...cfg.priority, el.dataset.p] : cfg.priority.filter(p => p !== el.dataset.p);
+    changed();
+  });
+  $("prio").querySelectorAll("[data-mv]").forEach(el => el.onclick = () => {
+    const i = cfg.priority.indexOf(el.dataset.mv), j = i + Number(el.dataset.d);
+    [cfg.priority[i], cfg.priority[j]] = [cfg.priority[j], cfg.priority[i]]; changed();
+  });
+  $("followers").checked = !!cfg.followers;
+}
+
+$("followers").onchange = () => { cfg.followers = $("followers").checked; changed(); };
+$("gameAdd").onclick = () => {
+  const g = $("gameInput").value.trim();
+  if (g && !cfg.drops.games.some(x => x.toLowerCase() === g.toLowerCase())) { cfg.drops.games.push(g); changed(); }
+  $("gameInput").value = "";
+};
+$("gameInput").onkeydown = e => { if (e.key === "Enter") $("gameAdd").click(); };
+
+function changed() {
+  renderSettings();
+  $("saved").className = ""; $("saved").textContent = t("save.saving");
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(save, 500);
+}
+
+async function save() {
+  try {
+    const { channels, followers, priority, defaults, drops } = cfg;
+    await api("/api/config", { method: "PUT", body: JSON.stringify({ channels, followers, priority, defaults, drops }) });
+    $("saved").textContent = t("save.ok");
+  } catch (e) {
+    $("saved").className = "err"; $("saved").textContent = t("save.err", { error: e.message });
+  }
+}
+
+// search with suggestions
+let searchTimer = null, results = [], sel = -1;
+$("search").oninput = () => {
+  clearTimeout(searchTimer);
+  const q = $("search").value.trim();
+  if (q.length < 2) { $("suggest").hidden = true; return; }
+  searchTimer = setTimeout(async () => {
+    try { results = await (await fetch(`/api/search?q=${encodeURIComponent(q)}`)).json(); } catch { results = []; }
+    if ($("search").value.trim() !== q) return;
+    sel = -1; renderSuggest();
+  }, 250);
+};
+function renderSuggest() {
+  const have = new Set((cfg?.channels ?? []).map(c => c.login.toLowerCase()));
+  $("suggest").hidden = results.length === 0;
+  $("suggest").innerHTML = results.map((r, i) => `
+    <div class="item ${i === sel ? "sel" : ""}" data-r="${i}">
+      ${r.avatar ? `<img src="${esc(r.avatar)}" alt="">` : "<span></span>"}
+      <div style="min-width:0"><div class="name">${esc(r.name)} ${r.live ? '<span class="live">● LIVE</span>' : ""}</div>
+        <div class="sub">${t("search.followers", { n: fmt(r.followers) })}${r.game ? " · " + esc(r.game) : ""}</div></div>
+      <span class="hint">${have.has(r.login) ? t("search.added") : t("search.add")}</span>
+    </div>`).join("");
+  $("suggest").querySelectorAll("[data-r]").forEach(el => el.onmousedown = e => { e.preventDefault(); addChannel(results[Number(el.dataset.r)]); });
+}
+$("search").onkeydown = e => {
+  if ($("suggest").hidden) return;
+  if (e.key === "ArrowDown") { sel = Math.min(results.length - 1, sel + 1); renderSuggest(); e.preventDefault(); }
+  else if (e.key === "ArrowUp") { sel = Math.max(0, sel - 1); renderSuggest(); e.preventDefault(); }
+  else if (e.key === "Enter" && results[Math.max(sel, 0)]) { addChannel(results[Math.max(sel, 0)]); }
+  else if (e.key === "Escape") $("suggest").hidden = true;
+};
+$("search").onblur = () => setTimeout(() => $("suggest").hidden = true, 150);
+$("search").onfocus = () => { if (results.length) renderSuggest(); };
+
+function addChannel(r) {
+  if (!cfg) return;
+  if (!cfg.channels.some(c => c.login.toLowerCase() === r.login)) cfg.channels.push({ login: r.login });
+  $("search").value = ""; $("suggest").hidden = true; results = [];
+  changed();
+}
+
+// accounts
+function renderAccountList() {
+  $("acclist").innerHTML = accounts.map(a => `
+    <div class="row" style="padding:4px 0">
+      <span class="dot ${a.running ? "on" : ""}"></span>
+      <b>${esc(a.login ?? t("notLoggedIn"))}</b><span class="hint">${a.main ? t("accounts.main") : esc(a.key)}${a.disabled ? " · " + t("accounts.off") : ""}</span>
+      <span class="spacer"></span>
+      ${a.main ? "" : `<button class="danger" data-rm="${esc(a.key)}">${esc(t("remove"))}</button>`}
+    </div>`).join("");
+  $("acclist").querySelectorAll("[data-rm]").forEach(b => b.onclick = async () => {
+    if (!confirm(t("accounts.removeConfirm", { name: b.dataset.rm }))) return;
+    try {
+      const r = await fetch(`/api/accounts?account=${encodeURIComponent(b.dataset.rm)}`, { method: "DELETE", headers: { "Content-Type": "application/json" } });
+      if (!r.ok) throw new Error((await r.json()).error);
+      if (account === b.dataset.rm) account = "main";
+      setTimeout(refresh, 1500);
+    } catch (e) { alert(e.message); }
+  });
+}
+$("accAdd").onclick = async () => {
+  const name = $("accName").value.trim().toLowerCase();
+  if (!/^[a-z0-9_-]{1,32}$/.test(name) || name === "main") { alert(t("accounts.badName")); return; }
+  try {
+    const r = await fetch("/api/accounts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error);
+    $("accName").value = "";
+    account = data.key; store.set("account", account);
+    setTimeout(refresh, 2500);
+  } catch (e) { alert(e.message); }
+};
+
+async function refresh() {
+  try {
+    await loadAccounts();
+    await loadStatus();
+    if (tab === "stats") await loadSeries();
+    else if (!cfg) await loadConfig();
+  } catch (e) { $("meta").textContent = t("unreachable"); }
+}
+
+(async () => {
+  await Promise.all([loadLang("en"), loadLang(lang)]);
+  applyStatic();
+  $("meta").textContent = t("loading");
+  showTab(tab);
+  refresh();
+})();
+setInterval(() => { if (tab === "stats" || !document.activeElement?.closest("#tab-settings")) refresh(); }, 60000);
+</script>
+</body>
+</html>

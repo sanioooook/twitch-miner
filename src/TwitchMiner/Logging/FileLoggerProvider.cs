@@ -23,7 +23,11 @@ public sealed class FileLoggerProvider : ILoggerProvider
         _writer = Task.Run(WriteLoopAsync);
     }
 
-    public ILogger CreateLogger(string categoryName) => new FileLogger(this, ShortCategory(categoryName));
+    public ILogger CreateLogger(string categoryName)
+    {
+        var (account, category) = Accounts.AccountTags.Split(categoryName);
+        return new FileLogger(this, account, ShortCategory(category));
+    }
 
     internal void Enqueue(string line) => _queue.Writer.TryWrite(line);
 
@@ -90,7 +94,7 @@ public sealed class FileLoggerProvider : ILoggerProvider
         _writer.Wait(TimeSpan.FromSeconds(3));
     }
 
-    private sealed class FileLogger(FileLoggerProvider provider, string category) : ILogger
+    private sealed class FileLogger(FileLoggerProvider provider, string? account, string category) : ILogger
     {
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
@@ -109,7 +113,8 @@ public sealed class FileLoggerProvider : ILoggerProvider
                 LogLevel.Error => "ERR",
                 _ => "CRT",
             };
-            var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {level} {category}: {formatter(state, exception)}";
+            var who = Accounts.AccountTags.Multiple && Accounts.AccountTags.Get(account) is { } tag ? $"[{tag.Label}] " : "";
+            var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {level} {who}{category}: {formatter(state, exception)}";
             if (exception is not null)
                 line += Environment.NewLine + exception;
             provider.Enqueue(line);

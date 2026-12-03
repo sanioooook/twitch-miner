@@ -27,6 +27,9 @@ public sealed class WatchLoop(
 
     private string[]? _watchedLogins;
 
+    /// <summary>Logins currently watched (for the dashboard).</summary>
+    public IReadOnlyList<string> WatchedLogins => _watchedLogins ?? [];
+
     public async Task RunAsync(CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
@@ -87,7 +90,8 @@ public sealed class WatchLoop(
         var now = DateTimeOffset.UtcNow;
         // Skip channels that went live less than 30 s ago: the API may not have the broadcast yet.
         // Channels found by the drops hunter are only watched through the Drops priority.
-        var candidates = all.Where(c => c.IsOnline && now - c.OnlineAt > TimeSpan.FromSeconds(30) && c.Source != ChannelSource.Drops)
+        var candidates = all.Where(c => c.IsOnline && now - c.OnlineAt > TimeSpan.FromSeconds(30) && c.Source != ChannelSource.Drops
+            && c.Settings.Watch != false)
             .OrderBy(c => c.Order).ToList();
         var selected = new List<Channel>(MaxWatched);
 

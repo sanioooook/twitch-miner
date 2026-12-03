@@ -28,11 +28,22 @@ internal sealed partial class AuthJsonContext : JsonSerializerContext;
 public sealed class AuthService(HttpClient http, MinerPaths paths, ILogger<AuthService> logger)
 {
     private AuthState? _state;
+    private string? _submitted;
 
     public AuthState State => _state ?? throw new InvalidOperationException("Not logged in yet");
 
+    public bool IsLoggedIn => _state is not null;
+
+    /// <summary>Set while waiting for the user to log in (the dashboard shows it).</summary>
+    public string? PendingLoginUrl { get; private set; }
+
+    /// <summary>The twitch.tv/#access_token=... address pasted on the dashboard.</summary>
+    public void SubmitLogin(string pasted) => Volatile.Write(ref _submitted, pasted);
+
     public async Task<AuthState> EnsureLoggedInAsync(CancellationToken ct)
     {
+        if (_state is not null)
+            return _state;
         var state = await LoadAsync(ct) ?? new AuthState();
         if (string.IsNullOrEmpty(state.DeviceId))
             state.DeviceId = RandomAlphaNumeric(32);
@@ -104,32 +115,34 @@ public sealed class AuthService(HttpClient http, MinerPaths paths, ILogger<AuthS
 
         logger.LogWarning("Twitch login needed. Open this link in the browser where you are signed in to Twitch:\n  {Url}\n"
             + "  When it lands on twitch.tv, copy the full address from the address bar (it contains #access_token=)\n"
-            + "  and paste it here, or save it into {PasteFile}", url, pasteFile);
+            + "  and paste it here, on the dashboard, or save it into {PasteFile}.\n"
+            + "  Several accounts: sign in to Twitch with the right one first (or use a private window)", url, pasteFile);
 
-        // Console.ReadLine can't be cancelled; it just stays parked if the file wins.
-        Task<string?>? consoleLine = Console.IsInputRedirected ? null : Task.Run(Console.ReadLine);
-        while (true)
+        PendingLoginUrl = url;
+        try
         {
-            string? input = null;
-            if (consoleLine is { IsCompleted: true })
+            while (true)
             {
-                input = consoleLine.Result;
-                consoleLine = input is null ? null : Task.Run(Console.ReadLine);
+                var input = Interlocked.Exchange(ref _submitted, null);
+                if (string.IsNullOrWhiteSpace(input) && ConsoleInput.TryRead(out var line))
+                    input = line;
+                if (string.IsNullOrWhiteSpace(input) && File.Exists(pasteFile))
+                {
+                    input = await File.ReadAllTextAsync(pasteFile, ct);
+                    File.Delete(pasteFile);
+                }
+                if (!string.IsNullOrWhiteSpace(input))
+                {
+                    if (ExtractToken(input) is { } token)
+                        return token;
+                    logger.LogWarning("No access_token found in what was pasted, try again");
+                }
+                await Task.Delay(TimeSpan.FromSeconds(1), ct);
             }
-            if (string.IsNullOrWhiteSpace(input) && File.Exists(pasteFile))
-            {
-                input = await File.ReadAllTextAsync(pasteFile, ct);
-                File.Delete(pasteFile);
-            }
-            if (!string.IsNullOrWhiteSpace(input))
-            {
-                if (ExtractToken(input) is { } token)
-                    return token;
-                logger.LogWarning("No access_token found in what was pasted, try again");
-            }
-            var delay = Task.Delay(TimeSpan.FromSeconds(2), ct);
-            await (consoleLine is null ? delay : Task.WhenAny(consoleLine, delay));
-            ct.ThrowIfCancellationRequested();
+        }
+        finally
+        {
+            PendingLoginUrl = null;
         }
     }
 
@@ -170,8 +183,10 @@ public sealed class AuthService(HttpClient http, MinerPaths paths, ILogger<AuthS
     }
 }
 
-public sealed class MinerPaths(string dataDir)
+public sealed class MinerPaths(string dataDir, string configFile = "config.json")
 {
     public string DataDir { get; } = Path.GetFullPath(dataDir);
+    /// <summary>The config.json in use; the dashboard edits it.</summary>
+    public string ConfigFile { get; } = Path.GetFullPath(configFile);
     public string AuthFile => Path.Combine(DataDir, "auth.json");
 }

@@ -12,6 +12,8 @@ public sealed class PubSubHandler(
     TwitchApi api,
     Drops.DropsHunter hunter,
     DropsClaimer claimer,
+    Predictions.PredictionService predictions,
+    Analytics.AnalyticsStore analytics,
     ILogger<PubSubHandler> logger)
 {
     private static readonly TimeSpan StreamUpGrace = TimeSpan.FromMinutes(2);
@@ -99,6 +101,14 @@ public sealed class PubSubHandler(
                 }
                 break;
 
+            case "predictions-channel-v1":
+                predictions.OnChannelEvent(message, ct);
+                break;
+
+            case "predictions-user-v1":
+                predictions.OnUserEvent(message);
+                break;
+
             case "community-moments-channel-v1":
                 if (message.Type == "active"
                     && registry.GetById(message.TopicId) is { Settings.ClaimMoments: true } momentChannel
@@ -133,7 +143,13 @@ public sealed class PubSubHandler(
                 var earned = gain?["total_points"]?.GetValue<int>() ?? 0;
                 var reason = gain?["reason_code"]?.GetValue<string>() ?? "?";
                 channel.AddHistory(reason, earned);
+                analytics.RecordPoints(channel, reason);
+                if (reason == "WATCH_STREAK")
+                    analytics.Annotate(channel, reason, $"+{earned} - Watch Streak");
                 logger.LogInformation("🚀 +{Earned} → {Channel} ({Reason})", earned, channel, reason);
+                break;
+            case "points-spent":
+                analytics.RecordPoints(channel, "Spent");
                 break;
             case "claim-available":
                 if (channel.Settings.ClaimBonus == true && data["claim"]?["id"]?.GetValue<string>() is { } claimId)

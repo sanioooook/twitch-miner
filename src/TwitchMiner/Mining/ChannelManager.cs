@@ -42,7 +42,11 @@ public sealed class ChannelManager(
         await RefreshPointsAsync(channel, ct);
         await RefreshStreamAsync(channel, ct);
         Subscribe(channel);
-        logger.LogInformation("Mining {Channel}{Online}", channel, channel.IsOnline ? $", live: {channel.Game?.DisplayName}" : "");
+        // Green/red in the console like the Python miner (the color comes from the leading emoji)
+        if (channel.IsOnline)
+            logger.LogInformation("🥳 Mining {Channel}: online", channel);
+        else
+            logger.LogInformation("😴 Mining {Channel}: offline", channel);
         return channel;
     }
 
@@ -66,6 +70,8 @@ public sealed class ChannelManager(
         yield return new Topic("video-playback-by-id", channel.Id, false);
         yield return new Topic("raid", channel.Id, false);
         yield return new Topic("community-moments-channel-v1", channel.Id, false);
+        // Always subscribed: whether to bet is checked against the channel's settings when a prediction opens
+        yield return new Topic("predictions-channel-v1", channel.Id, false);
     }
 
     /// <summary>Balance, multipliers, and claims a bonus chest left unclaimed.</summary>

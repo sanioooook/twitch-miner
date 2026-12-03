@@ -5,7 +5,16 @@
   // Channels in priority order (used by the "Order" priority)
   "channels": [
     { "login": "streamer_one" },
-    { "login": "streamer_two", "settings": { "followRaids": false } }
+    { "login": "streamer_two", "settings": { "followRaids": false, "watch": false } },
+    { "login": "paused_streamer", "enabled": false },   // kept in the list, nothing runs for it
+    {
+      "login": "streamer_three",
+      "settings": {
+        "makePredictions": true,
+        "chat": "Never",
+        "bet": { "strategy": "MostVoted", "percentage": 5, "delayMode": "Percentage", "delay": 0.4, "minimumPoints": 20000 }
+      }
+    }
   ],
 
   // Also mine every channel you follow (refreshed hourly), after the ones above
@@ -26,12 +35,46 @@
 
   // Defaults for every channel (a channel's own "settings" override these)
   "defaults": {
+    "watch": true,            // take a watch slot (watch points, streak, drops progress)
     "claimBonus": true,
     "claimMoments": true,
     "followRaids": true,
     "watchStreak": true,
-    "claimDrops": true
+    "claimDrops": true,
+
+    // Sit in the channel's IRC chat (read only, never writes): Always, Online, Offline, Never
+    "chat": "Online",
+
+    // Bet channel points on predictions. Off by default; "bet" says how
+    "makePredictions": false,
+    "bet": {
+      // MostVoted, HighOdds, Percentage, SmartMoney, Smart (MostVoted unless the vote is closer
+      // than percentageGap %, then HighOdds), Number1..Number8 (always that outcome)
+      "strategy": "Smart",
+      "percentage": 5,          // % of the channel balance to bet
+      "percentageGap": 20,
+      "maxPoints": 50000,
+      "minimumPoints": 0,       // don't bet while the balance is at or below this
+      "stealthMode": false,     // never bet more than the biggest bettor on that outcome
+      // When to bet: FromEnd = delay seconds before it closes, FromStart = delay seconds after
+      // it opens, Percentage = when delay (0..1) of the time has passed
+      "delayMode": "FromEnd",
+      "delay": 6
+      // "filter": { "by": "PercentageUsers", "where": "Gte", "value": 20 }  skip unless it holds;
+      // by: PercentageUsers, OddsPercentage, Odds, TopPoints, TotalUsers, TotalPoints, DecisionUsers, DecisionPoints
+    }
   },
+
+  // Local page with points charts, bets and drop progress. Host "+" = reachable from the LAN
+  // (needs a URL ACL as admin: netsh http add urlacl url=http://+:5012/ user=Everyone)
+  "dashboard": { "enabled": true, "host": "localhost", "port": 5012 },
+
+  // More Twitch accounts in the same process and console. Each has accounts/<name>/config.json
+  // (channels, drops, defaults...) and its own data folder; the dashboard adds/removes them and shows
+  // the login link. Log lines get the account's name in front when more than one runs.
+  "accounts": [
+    // { "name": "second" }
+  ],
 
   // Token, state and daily log files (data/logs, kept 14 days) live here
   "dataDir": "data",

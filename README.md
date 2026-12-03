@@ -1,63 +1,173 @@
 # TwitchMiner
 
-Twitch channel points and drops miner in .NET 10 (Native AOT). It is a rewrite of the
-ideas behind [Twitch-Channel-Points-Miner-v2](https://github.com/rdavydov/Twitch-Channel-Points-Miner-v2),
-with drops progress that works after Twitch's October 2026 change and channels that can be
-added or removed while it runs.
+A Twitch channel points and drops miner written in .NET 10. It "watches" your channels in the
+background and collects everything Twitch gives viewers, without downloading any video:
+
+- channel points for watching, bonus chests, watch streaks, raids and moments;
+- drops: it finds a live channel with drops for the games you list, farms them and claims them;
+- optional bets on predictions, with presets;
+- a local web dashboard with charts and settings, in 13 languages;
+- several Twitch accounts in one process.
+
+It started as a rewrite of
+[Twitch-Channel-Points-Miner-v2](https://github.com/rdavydov/Twitch-Channel-Points-Miner-v2)
+(Python), with drops progress that works after Twitch's October 2026 change.
 
 > Automating Twitch watching is against Twitch's Terms of Service. Use at your own risk.
 
-## What works (phase 1)
+## Quick start
 
-- Login as the Twitch Android app (browser link, paste the address back), token kept in `data/auth.json`
-- Channels from config and/or from your follows, blacklist
-- **Hot reload:** edit `config.json` and channels are added/removed without a restart
-- PubSub: points earned, bonus chest auto-claim, stream up/down, raids, moments
-- Watching up to 2 channels by priority (`Streak`, `Drops`, `Order`, `Subscribed`, `PointsAscending`, `PointsDescending`)
-- "Playback" through HLS: the media playlist is polled every ~6 s and every new segment
-  gets a HEAD request, which is what Twitch now requires for drops progress. No video is downloaded.
-- `minute-watched` events once a minute (watch-time points, watch streak)
-- Drops: progress log and auto-claim from the inventory, instant claim on the PubSub `drop-claim` event
-- **Drops by category** (`drops.games`): the miner reads the active campaigns for the listed games,
-  takes one of your channels if it counts, otherwise searches the game's category with the
-  "Drops enabled" filter (respecting campaigns limited to specific channels), checks that Twitch
-  really lists the campaign for that channel, and switches when it goes offline, changes game or
-  the drops are done. Campaigns whose game account isn't linked are skipped (and the link is logged).
-- Log files: `data/logs/miner-YYYY-MM-DD.log`, kept 14 days
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download).
 
-## Planned
+1. Copy `src/TwitchMiner/config.example.json` to `run/config.json` and put your channels in it
+   (or leave the list empty and add them later on the dashboard).
+2. Start it:
 
-1. Predictions (betting strategies), chat presence (IRC), community goals
-2. Telegram notifications, web dashboard with points history
-3. Run hidden in the background on Windows (tray icon or service)
+   ```powershell
+   dotnet run --project src/TwitchMiner -- --config run/config.json
+   ```
 
-## Run
+3. **First login.** The console prints a link. Open it in a browser where you are signed in to
+   Twitch. When the page lands on twitch.tv, copy the whole address (it contains
+   `#access_token=`) and paste it into the console, or into the box on the dashboard. The token
+   is saved in `data/auth.json`, so this happens only once.
+4. Open the dashboard at <http://localhost:5012/>.
 
-```powershell
-dotnet run --project src/TwitchMiner -- --config run/config.json
+Stop it with Ctrl+C. Everything the miner keeps (token, history, logs) is in the `data` folder
+next to the config.
+
+## How it works
+
+### Channel points
+
+- Up to **2 channels are watched at once**. Which ones is decided by the **watch priority**
+  (`priority` in the config, or the list on the Settings tab). The rules are tried from the top,
+  and each one puts a live channel it finds into a free slot:
+
+  | Rule | Picks |
+  |---|---|
+  | `Drops` | the channel the drops hunter is farming |
+  | `Streak` | a channel whose stream just started, so the watch-streak bonus is still unclaimed |
+  | `Order` | your channels in the order of the list |
+  | `Subscribed` | channels where you are subscribed (they give more points) |
+  | `PointsAscending` / `PointsDescending` | the channel with the fewest / most points |
+
+- Every other live channel still gets bonus chests, raids and moments; it just doesn't earn
+  watch-time points.
+- Watching means fetching the stream's playlist every few seconds and checking each new video
+  segment exists (HEAD request). Twitch needs that to count drops. No video is downloaded:
+  about 6-7 MB per hour per watched channel.
+
+### Drops
+
+List the games in `drops.games` (or on the Settings tab). The miner then:
+
+1. reads the active drop campaigns for those games, in the order you listed them;
+2. uses one of your own channels if it streams that game with drops, otherwise searches the
+   game's category for a live channel with drops enabled;
+3. checks that Twitch really credits that campaign on that channel;
+4. claims each drop as soon as it's ready;
+5. moves on by itself when the streamer goes offline, switches game or turns drops off (noticed
+   within 2-3 minutes), when the campaign ends, or when a higher game in your list gets a channel.
+
+Drops progress at most one minute per minute, on one channel at a time. That is Twitch's limit.
+Campaigns for a game account you haven't linked are skipped (the link is logged).
+
+### Predictions (bets)
+
+Off by default. Turn on "Bets" for a channel (or for all channels in the defaults) and pick a
+preset:
+
+| Preset | What it does |
+|---|---|
+| Careful | 2% of the balance, at most 5,000, on the outcome most people chose; only while you have 20,000+ |
+| Balanced | 5%, at most 20,000, crowd favourite unless the vote is close, then the higher odds |
+| Aggressive | 10%, at most 50,000, follows the single biggest bettor |
+
+Under "Fine-tune" every value can be changed: strategy (`MostVoted`, `HighOdds`, `Percentage`,
+`SmartMoney`, `Smart`, `Number1`..`Number8`), percentage, maximum, minimum balance, when to bet
+(seconds before the end, seconds after the start or a share of the time), "never bet more than
+the biggest bettor", and an optional filter. The dashboard shows one sentence saying what the bot
+will do with the current settings. Wins and losses are logged and shown on the chart.
+
+### Chat
+
+The miner can sit in a channel's IRC chat (read only, it never writes): `Always`, `Online`,
+`Offline` or `Never`. Messages that mention you are printed in the console.
+
+## Dashboard
+
+<http://localhost:5012/> (only reachable from this computer by default).
+
+- **Statistics:** points chart per channel with watch-streak and bet markers, live status of
+  every channel, drop campaign progress.
+- **Settings:** search Twitch for a streamer and add them, reorder or remove channels, switch a
+  channel off completely (it stays in the list) or only some features (watching, streak, bonus,
+  moments, raids, drops, bets, chat), bet settings, defaults for all channels, drop games, watch
+  priority. Changes are saved into `config.json` and apply right away, no restart.
+- **Accounts:** add or remove Twitch accounts and switch between them.
+- **Language:** English, Українська, Русский, Deutsch, Français, Español, Italiano, Polski,
+  Português, Türkçe, 日本語, 中文, 한국어.
+
+Saving from the dashboard rewrites `config.json`, so comments in it are lost; the original is
+kept once as `config.json.bak`.
+
+## Several accounts
+
+All accounts run in one process and one console. Add one on the dashboard (Settings, Accounts)
+or in the config:
+
+```json
+"accounts": [ { "name": "second" } ]
 ```
 
-Copy `src/TwitchMiner/config.example.json` to `run/config.json` first. On the first start the
-console prints a login link: open it in a browser where you are signed in to Twitch, and when it
-lands on twitch.tv paste the full address (it contains `#access_token=`) into the console.
-Without a console (Docker), save that address into `data/login.txt` instead.
+Each account gets its own folder `accounts/<name>/` with its own `config.json` (channels, drops,
+bets) and its own token and history. The login link for a new account shows up in the console and
+on the dashboard; sign in to Twitch with that account first, or use a private window. With more
+than one account, every console line starts with the account name.
 
-Release build (one self-contained exe, ~15 MB):
+## Configuration
+
+`src/TwitchMiner/config.example.json` documents every option with comments. The file is re-read
+when you save it, so channels and settings change without a restart. The main parts:
+
+| Key | Meaning |
+|---|---|
+| `channels` | your channels, in priority order, each with optional `settings` and `enabled` |
+| `followers` | also mine every channel you follow |
+| `blacklist` | channels never to mine |
+| `priority` | watch priority rules (see above) |
+| `drops` | `games` to farm drops for, `requireLinkedAccount` |
+| `defaults` | settings for channels that don't set their own |
+| `dashboard` | `enabled`, `host`, `port` |
+| `accounts` | extra Twitch accounts |
+| `console` | `emoji: false` for plain text |
+| `Logging` | detail level of the file log (`Debug` adds network and per-minute drop details) |
+
+Daily log files go to `data/logs/miner-YYYY-MM-DD.log` and are kept 14 days.
+
+History from the Python miner (`analytics/*.json`) can be imported: the files use the same keys
+and go into `data/analytics/<login>.jsonl`.
+
+## Build and run elsewhere
+
+One self-contained exe (Native AOT, about 15 MB):
 
 ```powershell
 dotnet publish src/TwitchMiner -c Release -r win-x64 -o publish
 ```
 
-## Docker
+Docker (`./run` is mounted as `/config`):
 
 ```powershell
-docker compose run --rm twitch-miner   # first time: shows the activation code
+docker compose run --rm twitch-miner   # first time: shows the login link
 docker compose up -d
 ```
 
-`./run` is mounted as `/config` (config.json + data/).
+Without a console (Docker), paste the login address into `data/login.txt` instead, or use the
+dashboard.
 
-## Traffic
+## Planned
 
-The miner never downloads video: playlists and HEAD requests only, roughly a few MB per
-hour per watched channel.
+- Community goals and Telegram notifications
+- Running hidden in the background on Windows (tray icon or service)

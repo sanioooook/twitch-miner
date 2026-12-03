@@ -19,6 +19,8 @@
 
   <ItemGroup>
     <None Update="config.example.json" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Dashboard\index.html" LogicalName="dashboard.html" />
+    <EmbeddedResource Include="Dashboard\i18n\*.json" LogicalName="i18n.%(Filename).json" />
   </ItemGroup>
 
 </Project>

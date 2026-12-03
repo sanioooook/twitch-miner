@@ -34,9 +34,14 @@ public sealed class DropsHunter(
         ClaimBonus = true, ClaimMoments = true, ClaimDrops = true,
         FollowRaids = false, // a raid would take us to a channel that may not count
         WatchStreak = false,
+        MakePredictions = false, // never bet on a stranger's channel
+        Chat = ChatPresence.Never,
     };
 
     private List<DropCampaign> _campaigns = [];
+
+    /// <summary>Campaigns of the configured games, with progress (for the dashboard).</summary>
+    public IReadOnlyList<DropCampaign> Campaigns => _campaigns;
     private DateTimeOffset _campaignsAt;
     private DateTimeOffset _progressAt;
     private readonly Dictionary<string, DateTimeOffset> _searchedAt = [];
@@ -47,6 +52,11 @@ public sealed class DropsHunter(
     public Channel? Target { get; private set; }
 
     /// <summary>Ids of campaigns for the configured games that can progress now.</summary>
+    // What was last said in the console, so refreshes that change nothing stay in the file log only
+    private readonly Dictionary<string, string> _announced = [];
+    private string _announcedMissing = "";
+    private readonly HashSet<string> _noChannelFor = [];
+
     public IReadOnlySet<string> WantedCampaignIds { get; private set; } = new HashSet<string>();
 
     public bool IsEnabled => options.CurrentValue.Drops.Games.Count > 0;
@@ -156,12 +166,13 @@ public sealed class DropsHunter(
                 if (found is null)
                 {
                     _searchedAt[key] = now;
-                    logger.LogInformation("No live channel counts for {Game} drops right now, retrying in {Minutes} min",
+                    logger.Log(_noChannelFor.Add(key) ? LogLevel.Information : LogLevel.Debug, "No live channel counts for {Game} drops right now, retrying in {Minutes} min",
                         game[0].Game.DisplayName, SearchCooldown.TotalMinutes);
                 }
             }
             if (found is null)
                 continue;
+            _noChannelFor.Remove(key);
 
             if (Target is { } current && current.Id != found.Id)
                 await ReleaseTargetAsync($"switching to higher-priority {game[0].Game.DisplayName}");
@@ -335,13 +346,19 @@ public sealed class DropsHunter(
             var state = !c.IsAccountLinked && config.RequireLinkedAccount ? "account not linked, skipped"
                 : earnable.Count == 0 ? "nothing left to earn"
                 : $"{earnable.Count} drop(s) to earn, next in {c.MinutesToNextDrop(now)} min";
-            logger.LogInformation("📅 Campaign {Campaign} (until {End:dd.MM HH:mm}): {State}", c, c.EndAt.ToLocalTime(), state);
+            // Console gets it only when the state changes (not every refresh); the file log always
+            var key = $"{c.IsAccountLinked}/{earnable.Count}";
+            var level = _announced.GetValueOrDefault(c.Id) == key ? LogLevel.Debug : LogLevel.Information;
+            _announced[c.Id] = key;
+            logger.Log(level, "📅 Campaign {Campaign} (until {End:dd.MM HH:mm}): {State}", c, c.EndAt.ToLocalTime(), state);
             if (!c.IsAccountLinked && config.RequireLinkedAccount && c.AccountLinkUrl is { Length: > 0 } url)
-                logger.LogInformation("   link the account here to farm it: {Url}", url);
+                logger.Log(level, "   link the account here to farm it: {Url}", url);
         }
-        var missing = config.Games.Where(g => !campaigns.Any(c => GameMatches(c, g))).ToList();
-        if (missing.Count > 0)
-            logger.LogInformation("No active drops campaigns for: {Games}", string.Join(", ", missing));
+        var missing = string.Join(", ", config.Games.Where(g => !campaigns.Any(c => GameMatches(c, g))));
+        if (missing.Length > 0)
+            logger.Log(missing == _announcedMissing ? LogLevel.Debug : LogLevel.Information,
+                "No active drops campaigns for: {Games}", missing);
+        _announcedMissing = missing;
     }
 
     /// <summary>Debug aid: raw dashboard + details JSON in data/debug, to see what Twitch returned.</summary>

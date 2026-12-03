@@ -20,6 +20,8 @@ public sealed class MinerWorker(
     HlsPlayback playback,
     DropsClaimer drops,
     Drops.DropsHunter hunter,
+    Chat.IrcChat chat,
+    Analytics.AnalyticsStore analytics,
     IOptionsMonitor<MinerOptions> options,
     ILogger<MinerWorker> logger) : BackgroundService
 {
@@ -27,6 +29,8 @@ public sealed class MinerWorker(
     private static readonly TimeSpan FollowsRefreshInterval = TimeSpan.FromHours(1);
 
     private readonly SemaphoreSlim _syncLock = new(1, 1);
+    private readonly Lock _reloadLock = new();
+    private CancellationTokenSource? _reloadPending;
     private List<string> _follows = [];
     private DateTimeOffset _followsAt;
 
@@ -51,20 +55,42 @@ public sealed class MinerWorker(
         var user = await auth.EnsureLoggedInAsync(ct);
         pubSub.Listen(new Topic("community-points-user-v1", user.UserId, true));
         pubSub.Listen(new Topic("user-drop-events", user.UserId, true));
+        pubSub.Listen(new Topic("predictions-user-v1", user.UserId, true));
 
         var handlerTask = pubSubHandler.RunAsync(ct);
         await SyncChannelsAsync(ct);
+
+        foreach (var channel in registry.All.Where(c => c.Source != ChannelSource.Drops))
+            analytics.RecordPoints(channel, "Start");
 
         if (registry.All.Count == 0)
             logger.LogWarning("No channels to mine: add some to \"channels\" in config.json or set \"followers\": true");
 
         // Config edits add/remove channels on the fly
         using var reload = options.OnChange(OnConfigChanged);
+        // One save often fires the file watcher twice: wait a second and handle the burst once
         void OnConfigChanged(MinerOptions _)
         {
-            logger.LogInformation("config.json changed, syncing channels");
-            hunter.MarkDirty();
-            Task.Run(() => SyncChannelsSafeAsync(ct), ct);
+            CancellationTokenSource debounce;
+            lock (_reloadLock)
+            {
+                _reloadPending?.Cancel();
+                _reloadPending = debounce = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            }
+            Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(1), debounce.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+                logger.LogInformation("config.json changed, syncing channels");
+                hunter.MarkDirty();
+                await SyncChannelsSafeAsync(ct);
+            }, ct);
         }
 
         await Task.WhenAll(
@@ -73,6 +99,7 @@ public sealed class MinerWorker(
             playback.RunAsync(ct),
             drops.RunAsync(ct),
             hunter.RunAsync(ct),
+            chat.RunAsync(ct),
             PeriodicAsync(ct));
     }
 
@@ -117,9 +144,11 @@ public sealed class MinerWorker(
         {
             var config = options.CurrentValue;
             var blacklist = config.Blacklist.Select(b => b.Trim().ToLowerInvariant()).ToHashSet();
+            // A disabled channel stays off even when it is also followed
+            blacklist.UnionWith(config.Channels.Where(c => !c.Enabled).Select(c => c.Login.Trim().ToLowerInvariant()));
 
             var desired = new List<(string Login, ChannelSettings Settings, ChannelSource Source)>();
-            foreach (var entry in config.Channels.Where(c => !string.IsNullOrWhiteSpace(c.Login)))
+            foreach (var entry in config.Channels.Where(c => c.Enabled && !string.IsNullOrWhiteSpace(c.Login)))
             {
                 var login = entry.Login.Trim().ToLowerInvariant();
                 if (!blacklist.Contains(login) && desired.All(d => d.Login != login))

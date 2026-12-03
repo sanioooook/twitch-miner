@@ -66,7 +66,26 @@ public sealed partial class PrettyConsoleLoggerProvider(Func<bool> showEmoji) : 
     [GeneratedRegex(@" {2,}")]
     private static partial Regex SpacesRegex();
 
-    public ILogger CreateLogger(string categoryName) => new PrettyLogger(this, Area(categoryName));
+    public ILogger CreateLogger(string categoryName)
+    {
+        var (account, category) = Accounts.AccountTags.Split(categoryName);
+        return new PrettyLogger(this, account, Area(category));
+    }
+
+    private const int TagWidth = 14;
+    private static readonly string[] TagColors = ["\e[38;5;141m", "\e[38;5;80m", "\e[38;5;215m", "\e[38;5;211m", "\e[38;5;149m", "\e[38;5;117m"];
+
+    /// <summary>"login        " column, only when several accounts run in this console.</summary>
+    private static (string Plain, string Colored) Tag(string? account)
+    {
+        if (!Accounts.AccountTags.Multiple)
+            return ("", "");
+        var info = Accounts.AccountTags.Get(account);
+        var text = info is null ? "" : info.Value.Label.Length > TagWidth - 2 ? info.Value.Label[..(TagWidth - 3)] + "…" : info.Value.Label;
+        var plain = text.PadRight(TagWidth);
+        var color = info is null ? Dim : TagColors[info.Value.Index % TagColors.Length];
+        return (plain, color + plain + Reset);
+    }
 
     public void Dispose() { }
 
@@ -99,12 +118,18 @@ public sealed partial class PrettyConsoleLoggerProvider(Func<bool> showEmoji) : 
         if (message.StartsWith("🎭")) return Magenta;     // raid
         if (message.StartsWith("👀")) return Blue;        // watching
         if (message.StartsWith("📦")) return BoldGreen;   // drop claimed
+        if (message.StartsWith("🏆")) return BoldGreen;   // prediction won
+        if (message.StartsWith("💸")) return Red;         // prediction lost
+        if (message.StartsWith("🍀") || message.StartsWith("🔮")) return Magenta; // predictions
+        if (message.StartsWith("💬")) return Blue;        // chat
         if (message.StartsWith("🎯") || message.StartsWith("⏳") || message.StartsWith("📅")) return Yellow; // drops
         return "";
     }
 
-    private void Write(LogLevel level, string area, string message, Exception? exception)
+    private void Write(LogLevel level, string? account, string area, string message, Exception? exception)
     {
+        var tag = Tag(account);
+        var prefixWidth = PrefixWidth + tag.Plain.Length;
         if (exception is not null)
             message += $" ({exception.GetType().Name}: {exception.Message})";
 
@@ -130,25 +155,25 @@ public sealed partial class PrettyConsoleLoggerProvider(Func<bool> showEmoji) : 
                 lines[i] = i == 0 ? SpacesRegex().Replace(clean, " ").Trim() : clean.TrimEnd();
             }
         if (lines.Length == 1)
-            lines[0] = FitToWindow(label + lines[0])[label.Length..];
-        message = string.Join("\n" + new string(' ', PrefixWidth), lines);
+            lines[0] = FitToWindow(label + lines[0], prefixWidth)[label.Length..];
+        message = string.Join("\n" + new string(' ', prefixWidth), lines);
 
         var time = DateTime.Now.ToString("HH:mm:ss");
         var line = _colors
-            ? $"{Dim}{time}  {area,-8}{Reset}  {color}{label}{message}{(color.Length > 0 ? Reset : "")}"
-            : $"{time}  {area,-8}  {label}{message}";
+            ? $"{Dim}{time}{Reset}  {tag.Colored}{Dim}{area,-8}{Reset}  {color}{label}{message}{(color.Length > 0 ? Reset : "")}"
+            : $"{time}  {tag.Plain}{area,-8}  {label}{message}";
 
         lock (_lock)
             Console.Out.WriteLine(line);
     }
 
     /// <summary>Cuts a line to the console width so long stream titles don't wrap.</summary>
-    private static string FitToWindow(string text)
+    private static string FitToWindow(string text, int prefixWidth)
     {
         int width;
         try { width = Console.IsOutputRedirected ? 0 : Console.WindowWidth; }
         catch (IOException) { width = 0; }
-        var room = width - PrefixWidth - 1;
+        var room = width - prefixWidth - 1;
         if (room < 20 || DisplayWidth(text) <= room)
             return text;
         var used = 0;
@@ -169,7 +194,7 @@ public sealed partial class PrettyConsoleLoggerProvider(Func<bool> showEmoji) : 
             or >= '豈' and <= '﫿' or >= '︰' and <= '﹏' or >= '＀' and <= '｠'
             or >= '￠' and <= '￦' ? 2 : 1;
 
-    private sealed class PrettyLogger(PrettyConsoleLoggerProvider provider, string area) : ILogger
+    private sealed class PrettyLogger(PrettyConsoleLoggerProvider provider, string? account, string area) : ILogger
     {
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
@@ -178,7 +203,7 @@ public sealed partial class PrettyConsoleLoggerProvider(Func<bool> showEmoji) : 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
             if (IsEnabled(logLevel))
-                provider.Write(logLevel, area, formatter(state, exception), exception);
+                provider.Write(logLevel, account, area, formatter(state, exception), exception);
         }
     }
 }
