@@ -44,16 +44,17 @@ public sealed class AnalyticsStore(MinerPaths paths, ILogger<AnalyticsStore> log
             ["t"] = text,
         });
 
-    /// <summary>Reads a channel's history since <paramref name="since"/>.</summary>
-    public (List<PointSample> Series, List<Annotation> Annotations) Read(string login, DateTimeOffset since)
+    /// <summary>Reads a channel's history since <paramref name="since"/>; First = time of the oldest record (0 if none).</summary>
+    public (List<PointSample> Series, List<Annotation> Annotations, long First) Read(string login, DateTimeOffset since)
     {
         var series = new List<PointSample>();
         var annotations = new List<Annotation>();
         var file = FileOf(login);
         if (!File.Exists(file))
-            return (series, annotations);
+            return (series, annotations, 0);
 
         var from = since.ToUnixTimeMilliseconds();
+        long first = 0;
         string[] lines;
         lock (_locks.GetOrAdd(login.ToLowerInvariant(), _ => new Lock()))
         {
@@ -67,6 +68,8 @@ public sealed class AnalyticsStore(MinerPaths paths, ILogger<AnalyticsStore> log
             try { node = JsonNode.Parse(line); }
             catch (System.Text.Json.JsonException) { continue; }
             var x = node?["x"]?.GetValue<long>() ?? 0;
+            if (x > 0 && (first == 0 || x < first))
+                first = x;
             if (x < from)
                 continue;
             if (node?["a"] is { } type)
@@ -74,7 +77,7 @@ public sealed class AnalyticsStore(MinerPaths paths, ILogger<AnalyticsStore> log
             else if (node?["y"] is { } y)
                 series.Add(new PointSample(x, y.GetValue<int>(), node["z"]?.GetValue<string>() ?? ""));
         }
-        return (series, annotations);
+        return (series, annotations, first);
     }
 
     /// <summary>Logins that have a history file, for channels no longer mined.</summary>

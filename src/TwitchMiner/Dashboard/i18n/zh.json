@@ -154,5 +154,6 @@
   "pd.Order": "按你列表顺序的频道",
   "pd.Subscribed": "你订阅了的频道(积分更多)",
   "pd.PointsAscending": "你积分最少的频道",
-  "pd.PointsDescending": "你积分最多的频道"
+  "pd.PointsDescending": "你积分最多的频道",
+  "range.short": "该频道的历史记录短于此时间段"
 }

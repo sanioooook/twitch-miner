@@ -154,5 +154,6 @@
   "pd.Order": "I canali nell'ordine della tua lista",
   "pd.Subscribed": "I canali a cui sei abbonato (danno più punti)",
   "pd.PointsAscending": "Il canale dove hai meno punti",
-  "pd.PointsDescending": "Il canale dove hai più punti"
+  "pd.PointsDescending": "Il canale dove hai più punti",
+  "range.short": "La cronologia di questo canale è più breve di questo periodo"
 }

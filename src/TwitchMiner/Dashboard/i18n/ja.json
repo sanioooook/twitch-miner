@@ -154,5 +154,6 @@
   "pd.Order": "リストの順番どおりのチャンネル",
   "pd.Subscribed": "サブスクしているチャンネル(ポイントが多い)",
   "pd.PointsAscending": "ポイントが最も少ないチャンネル",
-  "pd.PointsDescending": "ポイントが最も多いチャンネル"
+  "pd.PointsDescending": "ポイントが最も多いチャンネル",
+  "range.short": "このチャンネルの履歴はこの期間より短いです"
 }

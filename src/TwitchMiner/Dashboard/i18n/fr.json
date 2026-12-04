@@ -154,5 +154,6 @@
   "pd.Order": "Les chaînes dans l'ordre de ta liste",
   "pd.Subscribed": "Les chaînes où tu es abonné (plus de points)",
   "pd.PointsAscending": "La chaîne où tu as le moins de points",
-  "pd.PointsDescending": "La chaîne où tu as le plus de points"
+  "pd.PointsDescending": "La chaîne où tu as le plus de points",
+  "range.short": "L'historique de cette chaîne est plus court que cette période"
 }

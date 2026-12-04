@@ -154,5 +154,6 @@
   "pd.Order": "목록 순서대로의 채널",
   "pd.Subscribed": "구독 중인 채널 (포인트를 더 줌)",
   "pd.PointsAscending": "포인트가 가장 적은 채널",
-  "pd.PointsDescending": "포인트가 가장 많은 채널"
+  "pd.PointsDescending": "포인트가 가장 많은 채널",
+  "range.short": "이 채널의 기록이 이 기간보다 짧습니다"
 }

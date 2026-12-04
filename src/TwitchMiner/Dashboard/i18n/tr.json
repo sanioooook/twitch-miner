@@ -154,5 +154,6 @@
   "pd.Order": "Listendeki sıraya göre kanallar",
   "pd.Subscribed": "Abone olduğun kanallar (daha çok puan verir)",
   "pd.PointsAscending": "En az puanının olduğu kanal",
-  "pd.PointsDescending": "En çok puanının olduğu kanal"
+  "pd.PointsDescending": "En çok puanının olduğu kanal",
+  "range.short": "Bu kanalın geçmişi bu süreden daha kısa"
 }

@@ -154,5 +154,6 @@
   "pd.Order": "Channels in the order of your list",
   "pd.Subscribed": "Channels where you have a sub (they give more points)",
   "pd.PointsAscending": "The channel where you have the fewest points",
-  "pd.PointsDescending": "The channel where you have the most points"
+  "pd.PointsDescending": "The channel where you have the most points",
+  "range.short": "The history of this channel is shorter than this period"
 }

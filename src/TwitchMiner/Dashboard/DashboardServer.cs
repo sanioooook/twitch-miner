@@ -471,13 +471,13 @@ public sealed partial class DashboardServer(
     {
         var analytics = account.Services.GetRequiredService<AnalyticsStore>();
         var since = days <= 0 ? DateTimeOffset.MinValue : DateTimeOffset.UtcNow.AddDays(-days);
-        var (series, annotations) = analytics.Read(login, since);
+        var (series, annotations, first) = analytics.Read(login, since);
         var points = new JsonArray();
         foreach (var s in series)
             points.Add((JsonNode)new JsonArray(s.Time, s.Balance, s.Reason));
         var marks = new JsonArray();
         foreach (var a in annotations)
             marks.Add((JsonNode)new JsonObject { ["x"] = a.Time, ["type"] = a.Type, ["text"] = a.Text });
-        return new JsonObject { ["login"] = login, ["series"] = points, ["annotations"] = marks };
+        return new JsonObject { ["login"] = login, ["first"] = first, ["series"] = points, ["annotations"] = marks };
     }
 }

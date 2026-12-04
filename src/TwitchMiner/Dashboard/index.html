@@ -264,6 +264,7 @@ const date = ms => new Date(ms).toLocaleString(lang, { dateStyle: "medium", time
 
 let account = store.get("account", "main"), tab = store.get("tab", "stats");
 let selected = store.get("login", null), days = Number(store.get("days", 7)), chart = null;
+const DAY_MS = 864e5;
 let accounts = [], cfg = null, saveTimer = null, lastStatus = null, lastSeries = null;
 
 $("lang").onchange = async () => {
@@ -390,11 +391,40 @@ async function loadSeries() {
   $("chartTitle").textContent = selected ?? "";
   if (!selected || tab !== "stats") return;
   lastSeries = await api(`/api/series?login=${encodeURIComponent(selected)}&days=${days}`);
+  updateRanges(lastSeries.first);
+  // The chosen range is longer than this channel's history: show everything for this channel only
+  // (the chosen range stays, the next channel with a longer history uses it again)
+  if (days > 0 && document.querySelector(`button[data-days="${days}"]`)?.disabled) {
+    document.querySelectorAll("button[data-days]").forEach(b => b.classList.toggle("on", Number(b.dataset.days) === 0));
+    lastSeries = await api(`/api/series?login=${encodeURIComponent(selected)}&days=0`);
+  }
   renderSeries(lastSeries);
+}
+
+// Axis labels follow the visible span (also after zooming): times within ~2 days, dates beyond
+let axisSpan = 0;
+function axisLabel(ts) {
+  const d = new Date(ts);
+  if (axisSpan <= 2 * DAY_MS)
+    return axisSpan > 20 * 3600e3 && d.getHours() === 0 && d.getMinutes() === 0
+      ? d.toLocaleDateString(lang, { day: "numeric", month: "short" })
+      : d.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleDateString(lang, { day: "numeric", month: "short" });
+}
+
+/** A range button is offered only when the history is older than that range (otherwise it equals "All"). */
+function updateRanges(first) {
+  const age = first ? Date.now() - first : 0;
+  document.querySelectorAll("button[data-days]").forEach(b => {
+    const d = Number(b.dataset.days);
+    b.disabled = d > 0 && age <= d * DAY_MS;
+    b.title = b.disabled ? t("range.short") : "";
+  });
 }
 
 function renderSeries(s) {
   const data = s.series.map(([x, y, z]) => ({ x, y, z }));
+  axisSpan = data.length > 1 ? data.at(-1).x - data[0].x : 0;
   const first = data[0]?.y, last = data.at(-1)?.y;
   const sum = type => s.annotations.filter(a => a.type === type).length;
   $("stats").innerHTML = data.length
@@ -412,7 +442,9 @@ function renderSeries(s) {
   if (typeof ApexCharts === "undefined") { $("chart").textContent = t("chart.noLib"); return; }
   chart = new ApexCharts($("chart"), {
     chart: { type: "area", height: 380, background: "transparent", foreColor: css("--muted"), animations: { enabled: false },
-      zoom: { type: "x", enabled: true, autoScaleYaxis: true }, toolbar: { tools: { download: false } } },
+      zoom: { type: "x", enabled: true, autoScaleYaxis: true }, toolbar: { tools: { download: false } },
+      events: { beforeZoom: (_, { xaxis }) => { axisSpan = xaxis.max - xaxis.min; return { xaxis }; },
+                beforeResetZoom: () => { axisSpan = data.length > 1 ? data.at(-1).x - data[0].x : 0; } } },
     theme: { mode: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light" },
     series: [{ name: t("chart.points"), data }],
     colors: [css("--accent")],
@@ -420,8 +452,7 @@ function renderSeries(s) {
     fill: { type: "gradient", gradient: { opacityFrom: .35, opacityTo: .02 } },
     dataLabels: { enabled: false },
     grid: { borderColor: css("--line") },
-    xaxis: { type: "datetime", labels: { datetimeUTC: false,
-      formatter: (v, ts) => new Date(ts ?? v).toLocaleDateString(lang, days === 1 ? { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short" }) } },
+    xaxis: { type: "datetime", labels: { datetimeUTC: false, formatter: (v, ts) => axisLabel(ts ?? v) } },
     yaxis: { labels: { formatter: v => fmt(Math.round(v)) } },
     annotations: { xaxis: annotations },
     tooltip: { custom: ({ dataPointIndex }) => { const p = data[dataPointIndex];
