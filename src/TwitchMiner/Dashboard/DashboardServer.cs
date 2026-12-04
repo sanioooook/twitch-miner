@@ -132,6 +132,10 @@ public sealed partial class DashboardServer(
                 case ("GET", "/api/search"):
                     await WriteJsonAsync(response, await SearchAsync(query["q"] ?? "", ct));
                     return;
+                case ("GET", "/api/search/games"):
+                    await WriteJsonAsync(response, await SearchGamesAsync(_http, query["q"] ?? "", ct,
+                        json => logger.LogDebug("Game search: unexpected response {Data}", GqlClient.Truncate(json, 300))) ?? []);
+                    return;
             }
 
             if (account is null)
@@ -381,33 +385,47 @@ public sealed partial class DashboardServer(
     /// Sends the search; null if Twitch didn't answer with a channel list. Twitch sometimes answers the first
     /// request of a fresh process with an empty <c>{"data":{}}</c>, so an empty answer is retried once.
     /// </summary>
-    internal static async Task<JsonArray?> SearchAsync(HttpClient http, string text, CancellationToken ct, Action<JsonNode?>? onUnexpected = null)
+    internal static Task<JsonArray?> SearchAsync(HttpClient http, string text, CancellationToken ct, Action<JsonNode?>? onUnexpected = null) =>
+        SendSearchAsync(http, () => SearchRequest(text), ParseSearch, ct, onUnexpected);
+
+    /// <summary>Twitch game (category) search, for the drops game list: gives the exact names drops match on.</summary>
+    internal static Task<JsonArray?> SearchGamesAsync(HttpClient http, string text, CancellationToken ct, Action<JsonNode?>? onUnexpected = null) =>
+        SendSearchAsync(http, () => GameSearchRequest(text), ParseGameSearch, ct, onUnexpected);
+
+    private static async Task<JsonArray?> SendSearchAsync(HttpClient http, Func<HttpRequestMessage?> makeRequest,
+        Func<JsonNode?, JsonArray?> parse, CancellationToken ct, Action<JsonNode?>? onUnexpected)
     {
         for (var attempt = 1; attempt <= 2; attempt++)
         {
-            if (SearchRequest(text) is not { } request)
+            if (makeRequest() is not { } request)
                 return [];
             JsonNode? json;
             using (request)
             using (var response = await http.SendAsync(request, ct))
                 json = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
-            if (ParseSearch(json) is { } result)
+            if (parse(json) is { } result)
                 return result;
             onUnexpected?.Invoke(json);
         }
         return null;
     }
 
-    /// <summary>The anonymous web GQL search request; null for queries shorter than 2 characters.</summary>
-    internal static HttpRequestMessage? SearchRequest(string text)
+    /// <summary>The anonymous web GQL channel search request; null for queries shorter than 2 characters.</summary>
+    internal static HttpRequestMessage? SearchRequest(string text) =>
+        SearchRequest(text, "channels{items{login displayName followers{totalCount} stream{game{displayName}} profileImageURL(width:50)}}");
+
+    /// <summary>The anonymous web GQL game search request; null for queries shorter than 2 characters.</summary>
+    internal static HttpRequestMessage? GameSearchRequest(string text) =>
+        SearchRequest(text, "games{items{name displayName boxArtURL(width:40,height:53) viewersCount}}");
+
+    private static HttpRequestMessage? SearchRequest(string text, string fields)
     {
         text = text.Trim();
         if (text.Length < 2)
             return null;
         var payload = new JsonObject
         {
-            ["query"] = "query($q:String!){searchFor(userQuery:$q,platform:\"web\"){channels{items{login displayName "
-                        + "followers{totalCount} stream{game{displayName}} profileImageURL(width:50)}}}}",
+            ["query"] = "query($q:String!){searchFor(userQuery:$q,platform:\"web\"){" + fields + "}}",
             ["variables"] = new JsonObject { ["q"] = text },
         };
         var request = new HttpRequestMessage(HttpMethod.Post, "https://gql.twitch.tv/gql")
@@ -437,6 +455,29 @@ public sealed partial class DashboardServer(
                 ["game"] = item["stream"]?["game"]?["displayName"]?.GetValue<string>(),
                 ["avatar"] = item["profileImageURL"]?.GetValue<string>(),
             });
+        }
+        return result;
+    }
+
+    /// <summary>Up to 10 games from a game search response; null if the response has no game list.</summary>
+    internal static JsonArray? ParseGameSearch(JsonNode? json)
+    {
+        if (json?["data"]?["searchFor"]?["games"]?["items"] is not JsonArray items)
+            return null;
+        var result = new JsonArray();
+        foreach (var item in items)
+        {
+            var name = item?["displayName"]?.GetValue<string>() ?? item?["name"]?.GetValue<string>();
+            if (string.IsNullOrWhiteSpace(name))
+                continue;
+            result.Add((JsonNode)new JsonObject
+            {
+                ["name"] = name,
+                ["box"] = item!["boxArtURL"]?.GetValue<string>(),
+                ["viewers"] = item["viewersCount"]?.GetValue<int>() ?? 0,
+            });
+            if (result.Count == 10)
+                break;
         }
         return result;
     }

@@ -30,6 +30,17 @@ public class LiveTwitchTests
         Assert.Contains(result, c => c!["login"]!.GetValue<string>() == "twitch");
     }
 
+    /// <summary>Catches Twitch changing its game search, used to pick the exact game names drops match on.</summary>
+    [LiveFact]
+    public async Task Game_search_still_works()
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        var result = await DashboardServer.SearchGamesAsync(http, "just chatting", CancellationToken.None);
+
+        Assert.NotNull(result);
+        Assert.Contains(result, g => g!["name"]!.GetValue<string>() == "Just Chatting");
+    }
+
     /// <summary>
     /// Every GQL operation's hash is still known to Twitch. Sent anonymously and without variables: Twitch looks
     /// the hash up first (an outdated one gives PersistedQueryNotFound) and then stops at the missing variables,

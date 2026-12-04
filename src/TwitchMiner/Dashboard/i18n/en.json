@@ -83,8 +83,7 @@
   "d.FromStart": "After the start",
   "d.Percentage": "Share of the time",
   "games.title": "Drops by category",
-  "games.placeholder": "Game, exactly as on Twitch",
-  "add": "Add",
+  "games.placeholder": "Find a game on Twitch…",
   "remove": "Remove",
   "games.hint": "First game = highest priority. The miner finds a live channel with drops by itself.",
   "games.empty": "No games: drops only progress on your channels",
@@ -157,5 +156,6 @@
   "ch.drag": "Drag to change the order (or focus it and press ↑ ↓)",
   "defaults.hint": "Used by every channel that doesn't set its own value. Outlined chips are changed here; the others are the built-in values.",
   "prio.drag": "Drag to change the order of the rules (or focus it and press ↑ ↓)",
-  "prio.last": "At least one rule is needed: turn on another one first"
+  "prio.last": "At least one rule is needed: turn on another one first",
+  "games.viewers": "{n} watching now"
 }

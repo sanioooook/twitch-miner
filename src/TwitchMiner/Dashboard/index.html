@@ -81,6 +81,7 @@
   .suggest div.item { display: grid; grid-template-columns: 32px 1fr auto; gap: 10px; align-items: center; padding: 8px 10px; cursor: pointer; }
   .suggest div.item:hover, .suggest div.item.sel { background: var(--chip); }
   .suggest img { width: 32px; height: 32px; border-radius: 50%; }
+  .suggest img.box { width: 24px; height: 32px; border-radius: 3px; justify-self: center; }
   .live { color: var(--red); font-size: 11px; font-weight: 600; }
   #chlist { position: relative; }
   .ch { position: relative; border-top: 1px solid var(--line); padding: 10px 4px; background: var(--panel); }
@@ -203,9 +204,9 @@
       <section class="panel">
         <h2 data-i18n="games.title"></h2>
         <div class="chips" id="games"></div>
-        <div class="row" style="margin-top:8px">
-          <input type="text" id="gameInput" class="grow" data-i18n-ph="games.placeholder">
-          <button id="gameAdd" data-i18n="add"></button>
+        <div class="search" style="margin-top:8px">
+          <input type="text" id="gameInput" data-i18n-ph="games.placeholder" autocomplete="off">
+          <div class="suggest" id="gameSuggest" hidden></div>
         </div>
         <p class="hint" data-i18n="games.hint"></p>
       </section>
@@ -799,12 +800,52 @@ function renderSettings() {
 }
 
 $("followers").onchange = () => { cfg.followers = $("followers").checked; changed(); };
-$("gameAdd").onclick = () => {
-  const g = $("gameInput").value.trim();
-  if (g && !cfg.drops.games.some(x => x.toLowerCase() === g.toLowerCase())) { cfg.drops.games.push(g); changed(); }
-  $("gameInput").value = "";
+
+// game search: drops match the exact Twitch name, so games are picked from Twitch's own list
+let gameTimer = null, games = [], gameSel = -1, gameQuery = "";
+const hasGame = name => cfg.drops.games.some(x => x.toLowerCase() === name.toLowerCase());
+function addGame(name) {
+  name = name.trim();
+  if (cfg && name && !hasGame(name)) { cfg.drops.games.push(name); changed(); }
+  $("gameInput").value = ""; $("gameSuggest").hidden = true; games = []; gameQuery = "";
+}
+$("gameInput").oninput = () => {
+  clearTimeout(gameTimer);
+  const q = $("gameInput").value.trim();
+  if (q.length < 2) { $("gameSuggest").hidden = true; games = []; gameQuery = ""; return; }
+  gameTimer = setTimeout(async () => {
+    let found;
+    try { found = await (await fetch(`/api/search/games?q=${encodeURIComponent(q)}`)).json(); } catch { found = []; }
+    if ($("gameInput").value.trim() !== q) return;
+    games = found; gameQuery = q; gameSel = -1; renderGameSuggest();
+  }, 250);
 };
-$("gameInput").onkeydown = e => { if (e.key === "Enter") $("gameAdd").click(); };
+function renderGameSuggest() {
+  $("gameSuggest").hidden = games.length === 0;
+  $("gameSuggest").innerHTML = games.map((g, i) => `
+    <div class="item ${i === gameSel ? "sel" : ""}" data-g="${i}">
+      ${g.box ? `<img class="box" src="${esc(g.box)}" alt="">` : "<span></span>"}
+      <div style="min-width:0"><div class="name">${esc(g.name)}</div>
+        ${g.viewers ? `<div class="sub">${t("games.viewers", { n: fmt(g.viewers) })}</div>` : ""}</div>
+      <span class="hint">${hasGame(g.name) ? t("search.added") : t("search.add")}</span>
+    </div>`).join("");
+  $("gameSuggest").querySelectorAll("[data-g]").forEach(el => el.onmousedown = e => { e.preventDefault(); addGame(games[Number(el.dataset.g)].name); });
+}
+$("gameInput").onkeydown = e => {
+  if (e.key === "Enter") {
+    const q = $("gameInput").value.trim();
+    // Twitch's pick; the typed text only if Twitch found nothing for it (search down, or a name it doesn't index)
+    if (!$("gameSuggest").hidden && games.length) addGame(games[Math.max(gameSel, 0)].name);
+    else if (q.length >= 2 && gameQuery === q) addGame(q);
+    return;
+  }
+  if ($("gameSuggest").hidden) return;
+  if (e.key === "ArrowDown") { gameSel = Math.min(games.length - 1, gameSel + 1); renderGameSuggest(); e.preventDefault(); }
+  else if (e.key === "ArrowUp") { gameSel = Math.max(0, gameSel - 1); renderGameSuggest(); e.preventDefault(); }
+  else if (e.key === "Escape") $("gameSuggest").hidden = true;
+};
+$("gameInput").onblur = () => setTimeout(() => $("gameSuggest").hidden = true, 150);
+$("gameInput").onfocus = () => { if (games.length) renderGameSuggest(); };
 
 function changed() {
   renderSettings();

@@ -84,6 +84,47 @@ public class DashboardTests
         Assert.Equal(10, DashboardServer.ParseSearch(json)!.Count);
     }
 
+    [Fact]
+    public void Game_search_needs_two_characters_and_asks_for_games()
+    {
+        Assert.Null(DashboardServer.GameSearchRequest("g"));
+        using var request = DashboardServer.GameSearchRequest(" genshin ")!;
+        Assert.False(request.Headers.Contains("Authorization"));
+        var body = JsonNode.Parse(request.Content!.ReadAsStringAsync().Result)!;
+        Assert.Contains("games{", body["query"]!.GetValue<string>());
+        Assert.Equal("genshin", body["variables"]!["q"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void Game_results_carry_the_exact_twitch_name()
+    {
+        var json = JsonNode.Parse("""
+            { "data": { "searchFor": { "games": { "items": [
+              { "name": "Genshin Impact", "displayName": "Genshin Impact", "boxArtURL": "https://x/g.jpg", "viewersCount": 2050 },
+              { "name": "Granhistoria: Genshi Sekaiki", "displayName": null, "boxArtURL": null, "viewersCount": null },
+              { "name": null, "displayName": "" }
+            ] } } } }
+            """);
+        var result = DashboardServer.ParseGameSearch(json)!;
+
+        Assert.Equal(2, result.Count);
+        Assert.Equal("Genshin Impact", result[0]!["name"]!.GetValue<string>());
+        Assert.Equal(2050, result[0]!["viewers"]!.GetValue<int>());
+        Assert.Equal("https://x/g.jpg", result[0]!["box"]!.GetValue<string>());
+        Assert.Equal("Granhistoria: Genshi Sekaiki", result[1]!["name"]!.GetValue<string>()); // falls back to name
+        Assert.Equal(0, result[1]!["viewers"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public void Game_search_errors_are_not_a_result_and_at_most_ten_come_back()
+    {
+        Assert.Null(DashboardServer.ParseGameSearch(JsonNode.Parse("""{ "errors": [ { "message": "x" } ] }""")));
+        Assert.Null(DashboardServer.ParseGameSearch(JsonNode.Parse("""{ "data": { "searchFor": { "channels": { "items": [] } } } }""")));
+        var items = new JsonArray(Enumerable.Range(0, 15).Select(i => (JsonNode?)new JsonObject { ["displayName"] = "g" + i }).ToArray());
+        var json = new JsonObject { ["data"] = new JsonObject { ["searchFor"] = new JsonObject { ["games"] = new JsonObject { ["items"] = items } } } };
+        Assert.Equal(10, DashboardServer.ParseGameSearch(json)!.Count);
+    }
+
     [Theory]
     [InlineData("../dashboard.html")]
     [InlineData("EN.json")]

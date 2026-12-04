@@ -83,8 +83,7 @@
   "d.FromStart": "Başlangıçtan sonra",
   "d.Percentage": "Sürenin payı",
   "games.title": "Kategoriye göre drop'lar",
-  "games.placeholder": "Oyun, Twitch'te yazıldığı gibi",
-  "add": "Ekle",
+  "games.placeholder": "Twitch'te oyun ara…",
   "remove": "Kaldır",
   "games.hint": "İlk oyun = en yüksek öncelik. Miner drop'lu canlı bir kanalı kendisi bulur.",
   "games.empty": "Oyun yok: drop'lar yalnızca kendi kanallarınızda ilerler",
@@ -157,5 +156,6 @@
   "ch.drag": "Sırayı değiştirmek için sürükleyin (ya da seçip ↑ ↓ tuşlarına basın)",
   "defaults.hint": "Kendi değeri olmayan her kanal için geçerlidir. Çerçeveli çipler burada değiştirildi, diğerleri yerleşik değerlerdir.",
   "prio.drag": "Kuralların sırasını değiştirmek için sürükleyin (ya da seçip ↑ ↓ tuşlarına basın)",
-  "prio.last": "En az bir kural gerekli: önce başka birini açın"
+  "prio.last": "En az bir kural gerekli: önce başka birini açın",
+  "games.viewers": "şu an {n} izleyici"
 }

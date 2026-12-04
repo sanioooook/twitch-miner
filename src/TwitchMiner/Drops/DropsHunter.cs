@@ -314,7 +314,7 @@ public sealed class DropsHunter(
             var game = c?["game"];
             var names = new[] { DropCampaign.Str(game?["displayName"]), DropCampaign.Str(game?["name"]), DropCampaign.Str(game?["slug"]) };
             if (status == "ACTIVE"
-                && config.Games.Any(g => names.Any(n => n is not null && n.Equals(g, StringComparison.OrdinalIgnoreCase)))
+                && config.Games.Any(g => names.Any(n => n is not null && n.Trim().Equals(g.Trim(), StringComparison.OrdinalIgnoreCase)))
                 && DropCampaign.Str(c?["id"]) is { } id)
                 ids.Add(id);
         }

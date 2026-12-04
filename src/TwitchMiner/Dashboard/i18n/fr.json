@@ -83,8 +83,7 @@
   "d.FromStart": "Après le début",
   "d.Percentage": "Part du temps",
   "games.title": "Drops par catégorie",
-  "games.placeholder": "Jeu, exactement comme sur Twitch",
-  "add": "Ajouter",
+  "games.placeholder": "Chercher un jeu sur Twitch…",
   "remove": "Retirer",
   "games.hint": "Premier jeu = priorité maximale. Le miner trouve seul une chaîne en direct avec des Drops.",
   "games.empty": "Aucun jeu : les Drops n'avancent que sur vos chaînes",
@@ -157,5 +156,6 @@
   "ch.drag": "Faites glisser pour changer l'ordre (ou sélectionnez et appuyez sur ↑ ↓)",
   "defaults.hint": "S'appliquent à chaque chaîne qui ne définit pas sa propre valeur. Les puces entourées sont modifiées ici, les autres sont les valeurs intégrées.",
   "prio.drag": "Faites glisser pour changer l'ordre des règles (ou sélectionnez et appuyez sur ↑ ↓)",
-  "prio.last": "Il faut au moins une règle : activez-en d'abord une autre"
+  "prio.last": "Il faut au moins une règle : activez-en d'abord une autre",
+  "games.viewers": "{n} spectateurs en ce moment"
 }

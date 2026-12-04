@@ -83,8 +83,7 @@
   "d.FromStart": "开始后",
   "d.Percentage": "时间占比",
   "games.title": "按分类掉宝",
-  "games.placeholder": "游戏名称，需与 Twitch 上完全一致",
-  "add": "添加",
+  "games.placeholder": "在 Twitch 上搜索游戏…",
   "remove": "移除",
   "games.hint": "第一个游戏优先级最高。挖矿程序会自行寻找有掉宝的直播频道。",
   "games.empty": "没有游戏：掉宝仅在你的频道上推进",
@@ -157,5 +156,6 @@
   "ch.drag": "拖动以更改顺序（或选中后按 ↑ ↓）",
   "defaults.hint": "适用于所有未单独设置的频道。带边框的标签在此处修改过，其余为内置值。",
   "prio.drag": "拖动以更改规则顺序（或选中后按 ↑ ↓）",
-  "prio.last": "至少需要一条规则：请先开启另一条"
+  "prio.last": "至少需要一条规则：请先开启另一条",
+  "games.viewers": "当前 {n} 人观看"
 }
