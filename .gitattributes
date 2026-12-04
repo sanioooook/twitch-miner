@@ -1,0 +1,3 @@
+# Scripts shipped in the release archives: keep the line endings each system needs
+*.cmd text eol=crlf
+*.sh  text eol=lf

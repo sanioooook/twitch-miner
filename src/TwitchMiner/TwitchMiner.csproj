@@ -11,6 +11,8 @@
     <PublishAot>true</PublishAot>
     <EnableConfigurationBindingGenerator>true</EnableConfigurationBindingGenerator>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <!-- Builds from source; CI sets the real version (tag or 0.0.0-dev.N) and the commit -->
+    <Version>0.0.0-local</Version>
   </PropertyGroup>
 
   <ItemGroup>

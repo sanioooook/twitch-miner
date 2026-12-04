@@ -14,7 +14,13 @@ using TwitchMiner.Watching;
 
 // Usage: TwitchMiner [--config path/to/config.json]   (env TWITCHMINER_CONFIG works too)
 // Without one: config.json in the current folder, else next to the executable.
+// TwitchMiner --version prints the build's version (the update scripts use it).
 Console.OutputEncoding = System.Text.Encoding.UTF8;
+if (args.Contains("--version"))
+{
+    Console.WriteLine(TwitchMiner.Updates.UpdateChecker.CurrentVersion);
+    return 0;
+}
 
 var configPath = GetArg(args, "--config")
                  ?? Environment.GetEnvironmentVariable("TWITCHMINER_CONFIG")
@@ -31,6 +37,9 @@ if (firstStart)
     Console.WriteLine("All options are described in config.example.json.");
     Console.WriteLine();
 }
+
+// Older config formats are upgraded before anything reads the file; messages are logged once logging is up
+var configMessages = ConfigUpgrade.Prepare(configPath);
 
 var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
 {
@@ -72,11 +81,16 @@ builder.Services.AddSingleton<TwitchMiner.Accounts.AccountsSupervisor>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<TwitchMiner.Accounts.AccountsSupervisor>());
 builder.Services.AddSingleton<TwitchMiner.Dashboard.DashboardServer>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<TwitchMiner.Dashboard.DashboardServer>());
+builder.Services.AddSingleton<TwitchMiner.Updates.UpdateChecker>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<TwitchMiner.Updates.UpdateChecker>());
 
 using var host = builder.Build();
-Console.WriteLine($"TwitchMiner · config {configPath}");
+Console.WriteLine($"TwitchMiner {TwitchMiner.Updates.UpdateChecker.CurrentVersion.Split('+')[0]} · config {configPath}");
 Console.WriteLine($"Detailed log: {Path.Combine(dataDir, "logs")}   (Ctrl+C to stop)");
 Console.WriteLine();
+var configLogger = host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Config");
+foreach (var (level, message) in configMessages)
+    configLogger.Log(level, "{Message}", message);
 if (firstStart && OperatingSystem.IsWindows())
     OpenDashboardSoon(config);
 await host.RunAsync();
@@ -104,6 +118,7 @@ partial class Program
     internal const string StarterConfig = """
         {
           // Created on the first start. Add channels on the dashboard (http://localhost:5012/) or here.
+          "version": 1,
           // Every option is described in config.example.json.
           "channels": [],
           "followers": false,

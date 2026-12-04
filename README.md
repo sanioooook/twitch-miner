@@ -13,7 +13,8 @@ It started as a rewrite of
 [Twitch-Channel-Points-Miner-v2](https://github.com/rdavydov/Twitch-Channel-Points-Miner-v2)
 (Python), with drops progress that works after Twitch's October 2026 change.
 
-> Automating Twitch watching is against Twitch's Terms of Service. Use at your own risk.
+> Automating Twitch watching is against Twitch's Terms of Service. Use at your own risk: see
+> [Risks](#risks) before you start.
 
 ## Download and run
 
@@ -43,6 +44,36 @@ No .NET or anything else to install: every release is one ready-to-run file.
 
 Keep the console window open while it mines; Ctrl+C stops it. Everything the miner keeps (config,
 token, history, logs) stays in that folder.
+
+### Updating
+
+The miner checks GitHub for a newer build every 6 hours and says so in the console and on the
+dashboard (turn it off with `"checkUpdates": false`). To update, stop the miner and run the
+script next to it: `update.cmd` on Windows, `./update.sh` on Linux and macOS. It downloads the
+newest build of the same kind (numbered release or `latest`) and replaces the program; your
+`config.json` and `data` folder stay as they are. Or download the archive again and unpack it over
+the old folder.
+
+## Risks
+
+Read this before you use it, especially on an account you care about.
+
+- **Your account can be banned.** The miner talks to Twitch's private API the way the Twitch app
+  does, and watching without a person is against the Terms of Service. It only does what a viewer
+  can do (it never writes in chat), but that is no guarantee. Use a second account if losing the
+  main one would hurt.
+- **Twitch can break it at any time.** The private API changes without notice. A daily check in
+  this repository notices most of these changes, but until a fixed version is out, parts of the
+  miner (usually drops or bets) may stop working.
+- **Bets spend your points.** Predictions are off unless you turn them on, and a strategy is no
+  promise of winning.
+- **The dashboard has no password.** With the default `dashboard.host` (`localhost`) only this
+  computer can open it. With `"+"` (all interfaces) anyone who can reach the port can change your
+  settings: use that only on a trusted home network, never on a server open to the internet. The
+  included `docker-compose.yml` publishes it on `127.0.0.1` only.
+- **The release files are not signed.** Windows and macOS warn about unknown programs; the build
+  is made by GitHub Actions from the code in this repository, and you can build it yourself (see
+  below).
 
 ## Run from source
 
@@ -168,10 +199,17 @@ when you save it, so channels and settings change without a restart. The main pa
 | `priority` | watch priority rules (see above) |
 | `drops` | `games` to farm drops for, `requireLinkedAccount` |
 | `defaults` | settings for channels that don't set their own |
-| `dashboard` | `enabled`, `host`, `port` |
+| `dashboard` | `enabled`, `host` (`localhost`, or `"+"` for the network, see [Risks](#risks)), `port` |
+| `checkUpdates` | look for a newer version on GitHub (default `true`) |
 | `accounts` | extra Twitch accounts |
 | `console` | `emoji: false` for plain text |
 | `Logging` | detail level of the file log (`Debug` adds network and per-minute drop details) |
+| `version` | format of the file; leave it as it is |
+
+If a later version changes the file format, the miner upgrades your config on start: the old file
+is kept as `config.json.v1.bak` (and so on) and the log says what was changed. Settings the miner
+doesn't know (typos, or options from a newer version) are listed in the log with their place, for
+example `channels[2].settings.wach`, and ignored.
 
 Daily log files go to `data/logs/miner-YYYY-MM-DD.log` and are kept 14 days.
 
@@ -186,7 +224,7 @@ One self-contained exe (Native AOT, about 15 MB):
 dotnet publish src/TwitchMiner -c Release -r win-x64 -o publish
 ```
 
-Docker (`./run` is mounted as `/config`):
+Docker (`./run` is mounted as `/config`, the dashboard is at <http://localhost:5012/> on this machine only):
 
 ```powershell
 docker compose run --rm twitch-miner   # first time: shows the login link
@@ -207,8 +245,9 @@ bet decisions and amounts, config files, chart history, dashboard security check
 and that all dashboard languages have every key. GitHub Actions runs them before every build; a
 failing test stops the release.
 
-One test talks to the real Twitch (channel search, to notice when Twitch changes its API). It is
-skipped unless you ask for it:
+Two tests talk to the real Twitch (channel search, and whether Twitch still knows every request the
+miner sends), to notice when Twitch changes its API. GitHub Actions runs them daily; locally they are
+skipped unless you ask for them:
 
 ```powershell
 $env:TWITCHMINER_LIVE_TESTS = "1"; dotnet test tests/TwitchMiner.Tests --filter "Category=Live"
@@ -218,3 +257,8 @@ $env:TWITCHMINER_LIVE_TESTS = "1"; dotnet test tests/TwitchMiner.Tests --filter 
 
 - Community goals and Telegram notifications
 - Running hidden in the background on Windows (tray icon or service)
+
+## License
+
+[GPL-3.0](LICENSE). You may use, change and share the miner; if you publish a changed version, its
+source code must be published under the same license.

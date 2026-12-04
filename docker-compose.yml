@@ -8,3 +8,9 @@ services:
     tty: true
     volumes:
       - ./run:/config
+    # The dashboard listens on every interface inside the container, but is published only on this
+    # machine (127.0.0.1). It has no password: don't publish it to the network or the internet.
+    environment:
+      TWITCHMINER_dashboard__host: "+"
+    ports:
+      - "127.0.0.1:5012:5012"

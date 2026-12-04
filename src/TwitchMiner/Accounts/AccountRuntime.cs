@@ -45,6 +45,12 @@ public sealed class AccountRuntime : IAsyncDisposable
     /// <param name="configuration">The main account reuses the host's configuration; others load their own file.</param>
     public static AccountRuntime Create(string key, string configFile, bool isMain, IConfiguration? configuration, ILoggerFactory rootLoggers)
     {
+        if (!isMain) // the main config is upgraded in Program, before the host reads it
+        {
+            var logger = new AccountLoggerFactory(key, rootLoggers).CreateLogger("Config");
+            foreach (var (level, message) in ConfigUpgrade.Prepare(configFile))
+                logger.Log(level, "{Message}", message);
+        }
         var config = configuration ?? new ConfigurationBuilder()
             .AddJsonFile(configFile, optional: false, reloadOnChange: true)
             .Build();

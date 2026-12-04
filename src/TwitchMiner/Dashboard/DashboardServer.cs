@@ -13,6 +13,7 @@ using TwitchMiner.Config;
 using TwitchMiner.Drops;
 using TwitchMiner.Mining;
 using TwitchMiner.Twitch;
+using TwitchMiner.Updates;
 
 namespace TwitchMiner.Dashboard;
 
@@ -25,6 +26,7 @@ public sealed partial class DashboardServer(
     IOptionsMonitor<MinerOptions> options,
     AccountsSupervisor accounts,
     MinerPaths mainPaths,
+    UpdateChecker updates,
     ILogger<DashboardServer> logger) : BackgroundService
 {
     private const string WebClientId = "kimne78kx3ncx6brgo4mv6wki5h1ko";
@@ -57,6 +59,10 @@ public sealed partial class DashboardServer(
             return;
         }
         logger.LogInformation("📊 Dashboard: {Url}", prefix.Replace("+", "localhost"));
+        if (settings.Host != "localhost")
+            logger.LogWarning("The dashboard is open to the network (dashboard.host = \"{Host}\") and has no password: " +
+                              "anyone who can reach port {Port} can change the settings. Use it only on a trusted network; " +
+                              "on a server, keep the port closed in the firewall", settings.Host, settings.Port);
 
         await using var stop = ct.Register(listener.Stop);
         while (!ct.IsCancellationRequested)
@@ -114,6 +120,14 @@ public sealed partial class DashboardServer(
                     return;
                 case ("DELETE", "/api/accounts"):
                     await WriteJsonAsync(response, RemoveAccount(query["account"]));
+                    return;
+                case ("GET", "/api/update"):
+                    await WriteJsonAsync(response, new JsonObject
+                    {
+                        ["current"] = UpdateChecker.CurrentVersion.Split('+')[0],
+                        ["latest"] = updates.Available?.Version,
+                        ["url"] = updates.Available?.Url,
+                    });
                     return;
                 case ("GET", "/api/search"):
                     await WriteJsonAsync(response, await SearchAsync(query["q"] ?? "", ct));
@@ -282,6 +296,7 @@ public sealed partial class DashboardServer(
                 games.Add((JsonNode)g);
             ConfigStore.Update(file, root =>
             {
+                root["version"] = ConfigUpgrade.CurrentVersion;
                 root["channels"] = new JsonArray();
                 root["followers"] = false;
                 root["priority"] = new JsonArray("Drops", "Streak", "Order");

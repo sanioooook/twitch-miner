@@ -16,6 +16,9 @@
       --accent: #a084ff; --green: #3ccf87; --red: #ff6b6b; --yellow: #e5b54a; --chip: #24242b;
     }
   }
+  /* Native parts (dropdown lists, scrollbars) follow the same light/dark theme */
+  :root { color-scheme: light dark; }
+  option { background: var(--panel); color: var(--text); }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, "Segoe UI", sans-serif; }
@@ -79,8 +82,15 @@
   .suggest div.item:hover, .suggest div.item.sel { background: var(--chip); }
   .suggest img { width: 32px; height: 32px; border-radius: 50%; }
   .live { color: var(--red); font-size: 11px; font-weight: 600; }
-  .ch { border-top: 1px solid var(--line); padding: 10px 4px; }
+  #chlist { position: relative; }
+  .ch { position: relative; border-top: 1px solid var(--line); padding: 10px 4px; background: var(--panel); }
   .ch:first-child { border-top: 0; }
+  .ch.dragging { z-index: 10; border-radius: 8px; box-shadow: 0 12px 32px rgba(0,0,0,.35); outline: 1px solid var(--accent); }
+  .ch.flash { animation: flash 1.8s ease-out; }
+  @keyframes flash { from { background: color-mix(in srgb, var(--accent) 28%, var(--panel)); } to { background: var(--panel); } }
+  .handle { cursor: grab; touch-action: none; user-select: none; color: var(--muted); font-size: 18px; line-height: 1; padding: 2px 4px; background: none; border: 0; }
+  .handle:hover, .handle:focus-visible { color: var(--text); }
+  .dragging .handle, body.dragging-row, body.dragging-row * { cursor: grabbing !important; user-select: none; }
   .ch.off .feats, .ch.off .chname { opacity: .45; }
   .chhead { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .chname { font-weight: 600; min-width: 140px; }
@@ -111,7 +121,8 @@
   .chips span { background: var(--chip); border: 1px solid var(--line); border-radius: 999px; padding: 2px 4px 2px 10px; font-size: 13px; }
   .chips span button { border: 0; background: transparent; padding: 0 6px; color: var(--muted); }
   .prio { display: grid; gap: 4px; }
-  .pr { display: grid; grid-template-columns: 22px 1fr auto; gap: 8px; align-items: center; padding: 6px 8px; background: var(--chip); border: 1px solid var(--line); border-radius: 8px; }
+  #prio { position: relative; }
+  .pr { position: relative; display: grid; grid-template-columns: 22px 22px 1fr; gap: 8px; align-items: center; padding: 6px 8px; background: var(--chip); border: 1px solid var(--line); border-radius: 8px; }
   .pr.off { background: transparent; }
   .pr.off label { opacity: .6; }
   .pr .n { width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 12px; font-weight: 600; display: grid; place-items: center; }
@@ -119,8 +130,8 @@
   .pr label { display: grid; grid-template-columns: auto 1fr; column-gap: 6px; align-items: center; cursor: pointer; font-size: 13px; }
   .pr label input { margin: 0; accent-color: var(--accent); }
   .pr label .hint { grid-column: 2; }
-  .pr .mv { display: flex; gap: 2px; }
-  .pr .mv button { width: 26px; height: 26px; padding: 0; }
+  .pr.dragging { z-index: 10; box-shadow: 0 12px 32px rgba(0,0,0,.35); outline: 1px solid var(--accent); }
+  .pr .handle { padding: 0; }
   .prio .sep { margin: 6px 2px 0; }
   #saved { font-size: 12px; color: var(--muted); }
   #saved.err { color: var(--red); }
@@ -130,7 +141,7 @@
 </head>
 <body>
 <header>
-  <h1>Twitch Miner</h1>
+  <h1 id="title">Twitch Miner</h1>
   <div class="accounts" id="accounts"></div>
   <span class="meta" id="meta"></span>
   <div class="tabs">
@@ -140,6 +151,7 @@
   </div>
 </header>
 <main>
+  <div id="update" class="banner" hidden></div>
   <div id="login" class="banner" hidden></div>
 
   <div id="tab-stats" class="stats-grid">
@@ -170,17 +182,21 @@
   <div id="tab-settings" class="settings-grid" hidden>
     <div>
       <section class="panel">
-        <div class="toolbar"><span class="title" data-i18n="channels"></span><span id="saved"></span></div>
+        <h2 data-i18n="defaults.title"></h2>
+        <p class="hint" data-i18n="defaults.hint"></p>
+        <div id="defaults"></div>
+      </section>
+      <section class="panel">
+        <h2 data-i18n="search.title"></h2>
         <div class="search">
           <input type="text" id="search" data-i18n-ph="search.placeholder" autocomplete="off">
           <div class="suggest" id="suggest" hidden></div>
         </div>
-        <p class="hint" data-i18n="channels.hint"></p>
-        <div id="chlist"></div>
       </section>
       <section class="panel">
-        <h2 data-i18n="defaults.title"></h2>
-        <div id="defaults"></div>
+        <div class="toolbar"><span class="title" data-i18n="channels"></span><span id="saved"></span></div>
+        <p class="hint" data-i18n="channels.hint"></p>
+        <div id="chlist"></div>
       </section>
     </div>
     <div>
@@ -579,17 +595,126 @@ function bindBet(container, set) {
   container.querySelectorAll("details").forEach(d => d.ontoggle = () => openBets[container.dataset.betKey] = d.open);
 }
 
+// === Reordering lists (channels, watch priority): drag a row by its ⠿ handle. Rows carry data-key;
+// every re-render slides rows from where they were, so any change of order is animated. ===
+
+let flashLogin = null;   // a channel just added (or found again) from the search: scroll to it and light it up
+
+/** Where every keyed row of a list is on screen now (with any running slide). */
+function rowPositions(list) {
+  const map = new Map();
+  list.querySelectorAll("[data-key]").forEach(r => map.set(r.dataset.key, r.getBoundingClientRect().top));
+  return map;
+}
+
+/** FLIP: rows that moved slide from their old place, new rows fade in. */
+function slideRows(list, before, except) {
+  list.querySelectorAll("[data-key]").forEach(r => {
+    if (r === except) return;
+    r.getAnimations().filter(a => !(a instanceof CSSAnimation)).forEach(a => a.cancel());
+    const old = before.get(r.dataset.key);
+    if (old === undefined) {
+      if (before.size) r.animate([{ opacity: 0, transform: "translateY(-6px)" }, { opacity: 1, transform: "none" }], { duration: 260, easing: "ease-out" });
+      return;
+    }
+    const dy = old - r.getBoundingClientRect().top;
+    if (Math.abs(dy) > 1) r.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 220, easing: "ease-out" });
+  });
+}
+
+/**
+ * Drags <row> inside <list> among the rows matching <movable>; on release calls onOrder(keys in the new order)
+ * if the order changed. The list must be the rows' offsetParent (position: relative).
+ */
+function startRowDrag(list, movable, row, handle, e, onOrder) {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  const keys = () => [...list.querySelectorAll(movable)].map(r => r.dataset.key);
+  const startKeys = keys().join("\n");
+  const pointerIn = y => y - list.getBoundingClientRect().top;  // pointer in list coordinates
+  const startPointer = pointerIn(e.clientY), startTop = row.offsetTop;
+  let lastY = e.clientY, scroll = 0, frame = 0;
+  row.classList.add("dragging");
+  document.body.classList.add("dragging-row");
+  handle.setPointerCapture(e.pointerId);
+
+  const follow = () => {
+    const p = pointerIn(lastY);
+    // The row goes before the first other movable row whose middle is below the pointer,
+    // or right after the last one (other rows, like unused priority rules, stay below)
+    const others = [...list.querySelectorAll(movable)].filter(r => r !== row);
+    let next = others.find(r => p < r.offsetTop + r.offsetHeight / 2);
+    if (!next && others.length) {
+      const after = others.at(-1).nextElementSibling;
+      next = after === row ? row.nextElementSibling : after;
+    }
+    next ??= null;
+    if (next !== row.nextElementSibling) {
+      const before = rowPositions(list);
+      list.insertBefore(row, next);
+      slideRows(list, before, row);
+    }
+    // Keep the lifted row under the pointer, whatever its place in the list is now
+    row.style.transform = `translateY(${p - startPointer - (row.offsetTop - startTop)}px)`;
+  };
+  // Near the window's top or bottom edge the page scrolls by itself
+  const tick = () => {
+    if (scroll) { window.scrollBy(0, scroll); follow(); }
+    frame = requestAnimationFrame(tick);
+  };
+  frame = requestAnimationFrame(tick);
+
+  handle.onpointermove = ev => {
+    lastY = ev.clientY;
+    const edge = 70;
+    scroll = ev.clientY < edge ? -Math.ceil((edge - ev.clientY) / 6) : ev.clientY > innerHeight - edge ? Math.ceil((ev.clientY - innerHeight + edge) / 6) : 0;
+    follow();
+  };
+  handle.onpointerup = handle.onpointercancel = () => {
+    handle.onpointermove = handle.onpointerup = handle.onpointercancel = null;
+    cancelAnimationFrame(frame);
+    document.body.classList.remove("dragging-row");
+    // Settle into the new place, then save the order
+    const from = row.style.transform || "none";
+    row.style.transform = "";
+    row.animate([{ transform: from }, { transform: "none" }], { duration: 180, easing: "ease-out" }).finished.then(() => {
+      row.classList.remove("dragging");
+      const order = keys();
+      if (order.join("\n") !== startKeys) onOrder(order);
+    });
+  };
+}
+
+/** Wires a row's handle: drag with the pointer, or ↑ ↓ keys when it has focus. */
+function bindHandle(list, movable, row, onOrder) {
+  const handle = row.querySelector(".handle");
+  if (!handle) return;
+  handle.onpointerdown = e => startRowDrag(list, movable, row, handle, e, onOrder);
+  handle.onkeydown = e => {
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    e.preventDefault();
+    const order = [...list.querySelectorAll(movable)].map(r => r.dataset.key);
+    const i = order.indexOf(row.dataset.key), j = i + (e.key === "ArrowUp" ? -1 : 1);
+    if (j < 0 || j >= order.length) return;
+    [order[i], order[j]] = [order[j], order[i]];
+    onOrder(order);
+    list.querySelector(`[data-key="${CSS.escape(row.dataset.key)}"] .handle`)?.focus();
+  };
+}
+
+const byKeys = (items, order, key) => items.sort((a, b) => order.indexOf(key(a)) - order.indexOf(key(b)));
+
 function renderSettings() {
   if (!cfg) return;
+  const before = rowPositions($("chlist"));
   $("chlist").innerHTML = cfg.channels.map((ch, i) => {
     const on = ch.enabled !== false;
-    return `<div class="ch ${on ? "" : "off"}" data-i="${i}">
+    return `<div class="ch ${on ? "" : "off"}" data-i="${i}" data-key="${esc(ch.login)}">
       <div class="chhead">
+        <button type="button" class="handle" title="${esc(t("ch.drag"))}" aria-label="${esc(t("ch.drag"))}">⠿</button>
         <label class="switch" title="${esc(t("ch.toggle"))}"><input type="checkbox" data-act="enabled" ${on ? "checked" : ""}></label>
         <span class="chname">${esc(ch.login)}</span>
         <span class="spacer"></span>
-        <button data-act="up" ${i === 0 ? "disabled" : ""} title="${esc(t("ch.up"))}">↑</button>
-        <button data-act="down" ${i === cfg.channels.length - 1 ? "disabled" : ""} title="${esc(t("ch.down"))}">↓</button>
         <button data-act="remove" class="danger" title="${esc(t("ch.remove"))}">✕</button>
       </div>
       <div class="feats">${featureChips(k => valueOf(ch, k), k => ch.settings?.[k] !== undefined)}</div>
@@ -604,13 +729,12 @@ function renderSettings() {
     });
     const bet = row.querySelector("[data-bet-key]");
     if (bet) bindBet(bet, (key, v) => setBet(ch, key, v));
+    bindHandle($("chlist"), ".ch", row, order => { byKeys(cfg.channels, order, c => c.login); changed(); });
     row.querySelectorAll("[data-act]").forEach(el => {
       const handler = () => {
         const i = Number(row.dataset.i);
         switch (el.dataset.act) {
           case "enabled": if (el.checked) delete ch.enabled; else ch.enabled = false; break;
-          case "up": [cfg.channels[i - 1], cfg.channels[i]] = [cfg.channels[i], cfg.channels[i - 1]]; break;
-          case "down": [cfg.channels[i + 1], cfg.channels[i]] = [cfg.channels[i], cfg.channels[i + 1]]; break;
           case "remove": if (!confirm(t("ch.removeConfirm", { login: ch.login }))) return; cfg.channels.splice(i, 1); break;
         }
         changed();
@@ -618,6 +742,15 @@ function renderSettings() {
       if (el.type === "checkbox") el.onchange = handler; else el.onclick = handler;
     });
   });
+  slideRows($("chlist"), before);
+  if (flashLogin) {
+    const row = document.querySelector(`#chlist .ch[data-key="${CSS.escape(flashLogin)}"]`);
+    flashLogin = null;
+    if (row) {
+      row.classList.remove("flash"); void row.offsetWidth; row.classList.add("flash");
+      row.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }
 
   // defaults
   const d = cfg.defaults;
@@ -642,26 +775,26 @@ function renderSettings() {
   // Active rules numbered in the order they fill the watch slots, unused ones below
   const unused = PRIORITIES.filter(p => !cfg.priority.includes(p));
   const rule = (p, i) => {
-    const on = i >= 0, last = i === cfg.priority.length - 1;
-    return `<div class="pr ${on ? "" : "off"}">
+    const on = i >= 0;
+    // An empty list would silently mean the built-in Streak, Drops, Order: the last rule can't be switched off
+    const only = on && cfg.priority.length === 1;
+    return `<div class="pr ${on ? "on" : "off"}" data-key="${p}">
+      ${on ? `<button type="button" class="handle" title="${esc(t("prio.drag"))}" aria-label="${esc(t("prio.drag"))}">⠿</button>` : "<span></span>"}
       <span class="n">${on ? i + 1 : ""}</span>
-      <label><input type="checkbox" data-p="${p}" ${on ? "checked" : ""}><b>${esc(t("p." + p))}</b>
+      <label ${only ? `title="${esc(t("prio.last"))}"` : ""}><input type="checkbox" data-p="${p}" ${on ? "checked" : ""} ${only ? "disabled" : ""}><b>${esc(t("p." + p))}</b>
         <span class="hint">${esc(t("pd." + p))}</span></label>
-      <span class="mv">${on ? `
-        <button data-mv="${p}" data-d="-1" title="${esc(t("prio.earlier"))}" ${i === 0 ? "disabled" : ""}>↑</button>
-        <button data-mv="${p}" data-d="1" title="${esc(t("prio.later"))}" ${last ? "disabled" : ""}>↓</button>` : ""}</span>
     </div>`;
   };
+  const prioBefore = rowPositions($("prio"));
   $("prio").innerHTML = cfg.priority.map(rule).join("")
     + (unused.length ? `<div class="hint sep">${esc(t("prio.unused"))}</div>` + unused.map(p => rule(p, -1)).join("") : "");
+  slideRows($("prio"), prioBefore);
   $("prio").querySelectorAll("[data-p]").forEach(el => el.onchange = () => {
     cfg.priority = el.checked ? [...cfg.priority, el.dataset.p] : cfg.priority.filter(p => p !== el.dataset.p);
     changed();
   });
-  $("prio").querySelectorAll("[data-mv]").forEach(el => el.onclick = () => {
-    const i = cfg.priority.indexOf(el.dataset.mv), j = i + Number(el.dataset.d);
-    [cfg.priority[i], cfg.priority[j]] = [cfg.priority[j], cfg.priority[i]]; changed();
-  });
+  $("prio").querySelectorAll(".pr.on").forEach(row =>
+    bindHandle($("prio"), ".pr.on", row, order => { cfg.priority = order; changed(); }));
   $("followers").checked = !!cfg.followers;
 }
 
@@ -726,7 +859,9 @@ $("search").onfocus = () => { if (results.length) renderSuggest(); };
 
 function addChannel(r) {
   if (!cfg) return;
-  if (!cfg.channels.some(c => c.login.toLowerCase() === r.login)) cfg.channels.push({ login: r.login });
+  const existing = cfg.channels.find(c => c.login.toLowerCase() === r.login);
+  if (!existing) cfg.channels.push({ login: r.login });
+  flashLogin = existing?.login ?? r.login;  // show where it is: new channels go to the end (lowest "Order" priority)
   $("search").value = ""; $("suggest").hidden = true; results = [];
   changed();
 }
@@ -763,9 +898,18 @@ $("accAdd").onclick = async () => {
   } catch (e) { alert(e.message); }
 };
 
+/** "A new version is out" banner; the miner checks GitHub itself, the page only asks the miner. */
+async function loadUpdate() {
+  const u = await (await fetch("/api/update")).json();
+  $("title").title = u.current;
+  $("update").hidden = !u.latest;
+  if (u.latest) $("update").innerHTML = t("update.available", { version: esc(u.latest), url: esc(u.url) });
+}
+
 async function refresh() {
   try {
     await loadAccounts();
+    loadUpdate().catch(() => {});
     await loadStatus();
     if (tab === "stats") await loadSeries();
     else if (!cfg) await loadConfig();

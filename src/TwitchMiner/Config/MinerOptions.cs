@@ -31,6 +31,9 @@ public sealed class MinerOptions
     /// <summary>More Twitch accounts mined by this process, each with its own config file
     /// (channels, drops, defaults...). Only read from the main config.json.</summary>
     public List<AccountOptions> Accounts { get; set; } = [];
+
+    /// <summary>Look for a newer release on GitHub every 6 hours and say so in the console and on the dashboard.</summary>
+    public bool CheckUpdates { get; set; } = true;
 }
 
 public sealed class AccountOptions

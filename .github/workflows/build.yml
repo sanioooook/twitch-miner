@@ -64,7 +64,7 @@ jobs:
         shell: bash
         run: >
           dotnet publish src/TwitchMiner/TwitchMiner.csproj -c Release -r ${{ matrix.rid }} -o out
-          -p:Version=${{ steps.version.outputs.version }} -p:DebugType=none
+          -p:Version=${{ steps.version.outputs.version }} -p:SourceRevisionId=${{ github.sha }} -p:DebugType=none
 
       - name: Package
         shell: bash
@@ -75,6 +75,13 @@ jobs:
           [[ -f out/TwitchMiner.exe ]] && exe=out/TwitchMiner.exe
           cp "$exe" "pkg/$name/"
           cp src/TwitchMiner/config.example.json README.md "pkg/$name/"
+          # Update scripts (the miner's --version tells them which kind of build to fetch)
+          if [[ "${{ matrix.rid }}" == win-* ]]; then
+            cp scripts/update.ps1 scripts/update.cmd "pkg/$name/"
+          else
+            cp scripts/update.sh "pkg/$name/"
+            chmod +x "pkg/$name/update.sh" "pkg/$name/TwitchMiner"
+          fi
           cd pkg
           if [[ "${{ matrix.rid }}" == win-* ]]; then
             7z a -tzip "../$name.zip" "$name" > /dev/null

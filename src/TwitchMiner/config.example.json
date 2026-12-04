@@ -2,6 +2,9 @@
   // Copy this file to config.json. Comments are allowed.
   // The file is re-read on save: added/removed channels apply without a restart.
 
+  // Format of this file. Older formats are upgraded on start (the old file is kept as .bak).
+  "version": 1,
+
   // Channels in priority order (used by the "Order" priority)
   "channels": [
     { "login": "streamer_one" },
@@ -75,6 +78,9 @@
   "accounts": [
     // { "name": "second" }
   ],
+
+  // Say in the console and on the dashboard when a newer version is out (checks GitHub every 6 hours)
+  "checkUpdates": true,
 
   // Token, state and daily log files (data/logs, kept 14 days) live here
   "dataDir": "data",

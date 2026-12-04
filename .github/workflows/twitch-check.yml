@@ -1,0 +1,44 @@
+# Once a day: are Twitch's private APIs still the way the miner expects them? Runs the tests marked
+# Category=Live without any account: every GQL hash is still known to Twitch, and the channel search works.
+# When it fails, GitHub emails the repository owner and an issue is opened (one at a time), so a hash
+# change is noticed before users report it.
+# Note: GitHub pauses scheduled workflows after 60 days without commits; re-enable it in the Actions tab.
+name: Twitch API check
+
+on:
+  schedule:
+    - cron: "17 6 * * *"   # daily, 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Check against the real Twitch
+        env:
+          TWITCHMINER_LIVE_TESTS: "1"
+        run: dotnet test tests/TwitchMiner.Tests -c Release --filter "Category=Live" --logger "console;verbosity=normal"
+
+      - name: Open an issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          title="Twitch API check failed"
+          open=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq length)
+          if [ "$open" = "0" ]; then
+            gh issue create --title "$title" --body "The daily check failed: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+          Usually a GQL hash changed (the log names the operation): take the new one from the browser's network tab (gql.twitch.tv requests) and update \`src/TwitchMiner/Twitch/TwitchConstants.cs\`."
+          fi
