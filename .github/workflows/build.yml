@@ -1,0 +1,99 @@
+# Builds ready-to-run binaries (Native AOT, no .NET needed on the user's machine) for every platform.
+# - push to master: updates the "latest" pre-release with the newest build
+# - push of a tag like v1.2.3: makes a normal release v1.2.3
+name: Build
+
+on:
+  push:
+    branches: [master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: win-x64,     os: windows-latest }
+          - { rid: linux-x64,   os: ubuntu-latest }
+          - { rid: linux-arm64, os: ubuntu-24.04-arm }
+          - { rid: osx-arm64,   os: macos-latest }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Version
+        id: version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=0.0.0-dev.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish
+        shell: bash
+        run: >
+          dotnet publish src/TwitchMiner/TwitchMiner.csproj -c Release -r ${{ matrix.rid }} -o out
+          -p:Version=${{ steps.version.outputs.version }} -p:DebugType=none
+
+      - name: Package
+        shell: bash
+        run: |
+          name=TwitchMiner-${{ matrix.rid }}
+          mkdir -p "pkg/$name"
+          exe=out/TwitchMiner
+          [[ -f out/TwitchMiner.exe ]] && exe=out/TwitchMiner.exe
+          cp "$exe" "pkg/$name/"
+          cp src/TwitchMiner/config.example.json README.md "pkg/$name/"
+          cd pkg
+          if [[ "${{ matrix.rid }}" == win-* ]]; then
+            7z a -tzip "../$name.zip" "$name" > /dev/null
+          else
+            tar czf "../$name.tar.gz" "$name"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TwitchMiner-${{ matrix.rid }}
+          path: TwitchMiner-${{ matrix.rid }}.*
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Release for a version tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes
+
+      - name: Update the "latest" pre-release
+        if: github.ref == 'refs/heads/master'
+        run: |
+          gh release delete latest --cleanup-tag --yes || true
+          gh release create latest dist/* --prerelease --target "$GITHUB_SHA" \
+            --title "Latest build (master)" \
+            --notes "Built automatically from ${GITHUB_SHA::7}. For a stable version take a numbered release."

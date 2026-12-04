@@ -13,17 +13,23 @@ using TwitchMiner.Twitch;
 using TwitchMiner.Watching;
 
 // Usage: TwitchMiner [--config path/to/config.json]   (env TWITCHMINER_CONFIG works too)
+// Without one: config.json in the current folder, else next to the executable.
 Console.OutputEncoding = System.Text.Encoding.UTF8;
 
 var configPath = GetArg(args, "--config")
                  ?? Environment.GetEnvironmentVariable("TWITCHMINER_CONFIG")
-                 ?? "config.json";
+                 ?? (File.Exists("config.json") ? "config.json" : Path.Combine(AppContext.BaseDirectory, "config.json"));
 configPath = Path.GetFullPath(configPath);
-if (!File.Exists(configPath))
+var firstStart = !File.Exists(configPath);
+if (firstStart)
 {
-    Console.Error.WriteLine($"Config not found: {configPath}");
-    Console.Error.WriteLine("Copy config.example.json to config.json and edit it.");
-    return 1;
+    // A downloaded build has no config yet: start with an empty one, channels go in from the dashboard
+    Directory.CreateDirectory(Path.GetDirectoryName(configPath)!);
+    File.WriteAllText(configPath, StarterConfig);
+    Console.WriteLine($"Created {configPath}");
+    Console.WriteLine("Add your channels on the dashboard (http://localhost:5012/) or in that file.");
+    Console.WriteLine("All options are described in config.example.json.");
+    Console.WriteLine();
 }
 
 var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
@@ -71,11 +77,40 @@ using var host = builder.Build();
 Console.WriteLine($"TwitchMiner · config {configPath}");
 Console.WriteLine($"Detailed log: {Path.Combine(dataDir, "logs")}   (Ctrl+C to stop)");
 Console.WriteLine();
+if (firstStart && OperatingSystem.IsWindows())
+    OpenDashboardSoon(config);
 await host.RunAsync();
 return 0;
+
+static void OpenDashboardSoon(IConfiguration config)
+{
+    var port = config["dashboard:port"] ?? "5012";
+    _ = Task.Run(async () =>
+    {
+        await Task.Delay(TimeSpan.FromSeconds(3));
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo($"http://localhost:{port}/") { UseShellExecute = true }); }
+        catch { /* no browser: the URL is in the console */ }
+    });
+}
 
 static string? GetArg(string[] args, string name)
 {
     var i = Array.IndexOf(args, name);
     return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
+}
+
+partial class Program
+{
+    private const string StarterConfig = """
+        {
+          // Created on the first start. Add channels on the dashboard (http://localhost:5012/) or here.
+          // Every option is described in config.example.json.
+          "channels": [],
+          "followers": false,
+          "priority": [ "Drops", "Streak", "Order" ],
+          "drops": { "games": [] },
+          "dashboard": { "enabled": true, "host": "localhost", "port": 5012 }
+        }
+
+        """;
 }

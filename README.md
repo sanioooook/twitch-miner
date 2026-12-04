@@ -15,7 +15,36 @@ It started as a rewrite of
 
 > Automating Twitch watching is against Twitch's Terms of Service. Use at your own risk.
 
-## Quick start
+## Download and run
+
+No .NET or anything else to install: every release is one ready-to-run file.
+
+1. Open the **Releases** page of this repository and download the archive for your system:
+
+   | System | File |
+   |---|---|
+   | Windows | `TwitchMiner-win-x64.zip` |
+   | Linux (PC, server) | `TwitchMiner-linux-x64.tar.gz` |
+   | Linux on ARM (Raspberry Pi 4/5, 64-bit OS) | `TwitchMiner-linux-arm64.tar.gz` |
+   | macOS (Apple Silicon) | `TwitchMiner-osx-arm64.tar.gz` |
+
+   Numbered releases (`v1.2.3`) are the stable ones. `latest` is built automatically from every change
+   and may be less tested.
+2. Unpack it into a folder of its own and start `TwitchMiner.exe` (Windows) or `./TwitchMiner`
+   (Linux, macOS). Windows may warn that the app is unknown: "More info", then "Run anyway".
+   On macOS, if it refuses to open, run `xattr -d com.apple.quarantine TwitchMiner` once.
+3. On the first start it creates `config.json` next to itself and opens the dashboard at
+   <http://localhost:5012/> (on Linux and macOS open that address yourself).
+4. **Log in.** The console and the dashboard show a link. Open it in a browser where you are signed
+   in to Twitch. When the page lands on twitch.tv, copy the whole address (it contains
+   `#access_token=`) and paste it into the dashboard box or the console. The token is saved in
+   `data/auth.json`, so this happens only once.
+5. Add channels and drop games on the dashboard's **Settings** tab. That's it.
+
+Keep the console window open while it mines; Ctrl+C stops it. Everything the miner keeps (config,
+token, history, logs) stays in that folder.
+
+## Run from source
 
 You need the [.NET 10 SDK](https://dotnet.microsoft.com/download).
 
