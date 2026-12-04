@@ -101,7 +101,7 @@ static string? GetArg(string[] args, string name)
 
 partial class Program
 {
-    private const string StarterConfig = """
+    internal const string StarterConfig = """
         {
           // Created on the first start. Add channels on the dashboard (http://localhost:5012/) or here.
           // Every option is described in config.example.json.

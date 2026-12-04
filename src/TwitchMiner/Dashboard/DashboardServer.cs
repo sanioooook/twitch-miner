@@ -164,18 +164,22 @@ public sealed partial class DashboardServer(
     /// must come as JSON from this page's own origin (a foreign web page can't send those without
     /// a CORS preflight, which is never answered).
     /// </summary>
-    private bool IsTrusted(HttpListenerRequest request)
+    private bool IsTrusted(HttpListenerRequest request) =>
+        IsTrusted(_host, request.UserHostName, request.HttpMethod, request.Headers["Origin"], request.ContentType);
+
+    /// <param name="configuredHost">dashboard.host: "+" accepts any Host header (LAN, Docker).</param>
+    /// <param name="host">The request's Host header, with the port.</param>
+    internal static bool IsTrusted(string configuredHost, string? host, string method, string? origin, string? contentType)
     {
-        var host = request.UserHostName ?? "";
+        host ??= "";
         var hostName = host.Contains(':') ? host[..host.LastIndexOf(':')] : host;
-        if (_host != "+" && hostName is not ("localhost" or "127.0.0.1" or "[::1]"))
+        if (configuredHost != "+" && hostName is not ("localhost" or "127.0.0.1" or "[::1]"))
             return false;
-        if (request.HttpMethod is "GET" or "HEAD")
+        if (method is "GET" or "HEAD")
             return true;
-        var origin = request.Headers["Origin"];
         if (origin is not null && !string.Equals(origin, $"http://{host}", StringComparison.OrdinalIgnoreCase))
             return false;
-        return request.ContentType?.StartsWith("application/json", StringComparison.OrdinalIgnoreCase) == true;
+        return contentType?.StartsWith("application/json", StringComparison.OrdinalIgnoreCase) == true;
     }
 
     private static async Task<JsonNode?> ReadJsonAsync(HttpListenerRequest request, CancellationToken ct)
@@ -213,7 +217,7 @@ public sealed partial class DashboardServer(
     }
 
     /// <summary>A dashboard dictionary, e.g. "uk.json" (embedded from Dashboard/i18n).</summary>
-    private static string? Translation(string file)
+    internal static string? Translation(string file)
     {
         if (!TranslationName().IsMatch(file))
             return null;
@@ -258,10 +262,13 @@ public sealed partial class DashboardServer(
         return list;
     }
 
+    /// <summary>A normalized account key: 1-32 of a-z 0-9 _ -, and not the main account's key.</summary>
+    internal static bool IsValidAccountName(string key) => AccountNameRegex().IsMatch(key) && key != AccountsSupervisor.MainKey;
+
     private JsonObject AddAccount(JsonNode? body)
     {
         var name = AccountsSupervisor.KeyOf(body?["name"]?.GetValue<string>() ?? "");
-        if (!AccountNameRegex().IsMatch(name) || name == AccountsSupervisor.MainKey)
+        if (!IsValidAccountName(name))
             throw new InvalidDataException("Name: 1-32 characters, a-z 0-9 _ -, not \"main\"");
         if (options.CurrentValue.Accounts.Any(a => AccountsSupervisor.KeyOf(a.Name) == name))
             throw new InvalidDataException($"Account {name} already exists");
@@ -327,20 +334,24 @@ public sealed partial class DashboardServer(
             throw new InvalidDataException("Expected a JSON object");
         if (changes["channels"] is { } channels and not JsonArray)
             throw new InvalidDataException("\"channels\" must be a list");
-        ConfigStore.Update(account.ConfigFile, root =>
-        {
-            foreach (var key in EditableKeys)
-                if (changes.ContainsKey(key))
-                {
-                    var value = changes[key]?.DeepClone();
-                    if (value is null)
-                        root.Remove(key);
-                    else
-                        root[key] = value;
-                }
-        });
+        ConfigStore.Update(account.ConfigFile, root => ApplyConfigChanges(root, changes));
         logger.LogInformation("Settings of {Account} saved from the dashboard", Label(account));
         return new JsonObject { ["ok"] = true };
+    }
+
+    /// <summary>Copies only the editable sections from the page into the config; null removes a section.
+    /// Anything else in the request (dataDir, accounts, dashboard...) is ignored.</summary>
+    internal static void ApplyConfigChanges(JsonObject root, JsonObject changes)
+    {
+        foreach (var key in EditableKeys)
+            if (changes.ContainsKey(key))
+            {
+                var value = changes[key]?.DeepClone();
+                if (value is null)
+                    root.Remove(key);
+                else
+                    root[key] = value;
+            }
     }
 
     private static string Label(AccountRuntime account) => account.Auth.IsLoggedIn ? account.Auth.State.Login : account.Key;
@@ -348,30 +359,56 @@ public sealed partial class DashboardServer(
     // === Search ===
 
     /// <summary>Twitch channel search, as in the site's search box (anonymous web GQL).</summary>
-    private async Task<JsonArray> SearchAsync(string text, CancellationToken ct)
+    private async Task<JsonArray> SearchAsync(string text, CancellationToken ct) =>
+        await SearchAsync(_http, text, ct, json => logger.LogDebug("Channel search: unexpected response {Data}", GqlClient.Truncate(json, 300))) ?? [];
+
+    /// <summary>
+    /// Sends the search; null if Twitch didn't answer with a channel list. Twitch sometimes answers the first
+    /// request of a fresh process with an empty <c>{"data":{}}</c>, so an empty answer is retried once.
+    /// </summary>
+    internal static async Task<JsonArray?> SearchAsync(HttpClient http, string text, CancellationToken ct, Action<JsonNode?>? onUnexpected = null)
     {
-        var result = new JsonArray();
+        for (var attempt = 1; attempt <= 2; attempt++)
+        {
+            if (SearchRequest(text) is not { } request)
+                return [];
+            JsonNode? json;
+            using (request)
+            using (var response = await http.SendAsync(request, ct))
+                json = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
+            if (ParseSearch(json) is { } result)
+                return result;
+            onUnexpected?.Invoke(json);
+        }
+        return null;
+    }
+
+    /// <summary>The anonymous web GQL search request; null for queries shorter than 2 characters.</summary>
+    internal static HttpRequestMessage? SearchRequest(string text)
+    {
         text = text.Trim();
         if (text.Length < 2)
-            return result;
+            return null;
         var payload = new JsonObject
         {
             ["query"] = "query($q:String!){searchFor(userQuery:$q,platform:\"web\"){channels{items{login displayName "
                         + "followers{totalCount} stream{game{displayName}} profileImageURL(width:50)}}}}",
             ["variables"] = new JsonObject { ["q"] = text },
         };
-        using var request = new HttpRequestMessage(HttpMethod.Post, "https://gql.twitch.tv/gql")
+        var request = new HttpRequestMessage(HttpMethod.Post, "https://gql.twitch.tv/gql")
         {
             Content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json"),
         };
         request.Headers.TryAddWithoutValidation("Client-Id", WebClientId);
-        using var response = await _http.SendAsync(request, ct);
-        var json = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
+        return request;
+    }
+
+    /// <summary>Up to 10 channels from a search response; null if the response has no channel list.</summary>
+    internal static JsonArray? ParseSearch(JsonNode? json)
+    {
         if (json?["data"]?["searchFor"]?["channels"]?["items"] is not JsonArray items)
-        {
-            logger.LogDebug("Channel search: unexpected response {Data}", GqlClient.Truncate(json, 300));
-            return result;
-        }
+            return null;
+        var result = new JsonArray();
         foreach (var item in items.Take(10))
         {
             if (item?["login"]?.GetValue<string>() is not { } login)

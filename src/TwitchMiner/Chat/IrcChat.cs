@@ -50,7 +50,7 @@ public sealed class IrcChat(AuthService auth, ChannelRegistry registry, ILogger<
         }
     }
 
-    private static bool Wanted(Channel channel) => channel.Settings.Chat switch
+    internal static bool Wanted(Channel channel) => channel.Settings.Chat switch
     {
         ChatPresence.Always => true,
         ChatPresence.Online => channel.IsOnline,
@@ -153,12 +153,21 @@ public sealed class IrcChat(AuthService auth, ChannelRegistry registry, ILogger<
     /// <summary>":nick!nick@nick.tmi.twitch.tv PRIVMSG #channel :text" → logs it if the text mentions us.</summary>
     private void LogMention(string prefix, string target, string rest, string login)
     {
+        if (ParseMention(prefix, target, rest, login) is { } mention)
+            logger.LogInformation("💬 {From} in {Channel}: {Text}", mention.From, mention.Channel, mention.Text);
+    }
+
+    /// <summary>A PRIVMSG that names <paramref name="login"/> as a whole word (not inside a longer name),
+    /// sent by someone else; null otherwise.</summary>
+    internal static (string From, string Channel, string Text)? ParseMention(string prefix, string target, string rest, string login)
+    {
         var text = rest.StartsWith(':') ? rest[1..] : rest;
-        if (!text.Contains(login, StringComparison.OrdinalIgnoreCase))
-            return;
+        if (!System.Text.RegularExpressions.Regex.IsMatch(text, $@"(?<!\w){System.Text.RegularExpressions.Regex.Escape(login)}(?!\w)",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant))
+            return null;
         var from = prefix.TrimStart(':').Split('!')[0];
         if (from.Equals(login, StringComparison.OrdinalIgnoreCase))
-            return;
-        logger.LogInformation("💬 {From} in {Channel}: {Text}", from, target.TrimStart('#'), text);
+            return null;
+        return (from, target.TrimStart('#'), text);
     }
 }

@@ -39,12 +39,12 @@ public sealed class Channel(string login, string id, ChannelSettings settings, i
     public ConcurrentDictionary<string, (int Count, int Amount)> History { get; } = new();
 
     /// <returns>True if the channel just went online.</returns>
-    public bool SetOnline()
+    public bool SetOnline(DateTimeOffset? at = null)
     {
         if (IsOnline)
             return false;
         IsOnline = true;
-        OnlineAt = DateTimeOffset.UtcNow;
+        OnlineAt = at ?? DateTimeOffset.UtcNow;
         WatchStreakMissing = true;
         MinutesWatched = 0;
         LastMinuteWatchedAt = default;
@@ -52,12 +52,12 @@ public sealed class Channel(string login, string id, ChannelSettings settings, i
     }
 
     /// <returns>True if the channel just went offline.</returns>
-    public bool SetOffline()
+    public bool SetOffline(DateTimeOffset? at = null)
     {
         if (!IsOnline)
             return false;
         IsOnline = false;
-        OfflineAt = DateTimeOffset.UtcNow;
+        OfflineAt = at ?? DateTimeOffset.UtcNow;
         BroadcastId = null;
         CampaignIds = [];
         return true;

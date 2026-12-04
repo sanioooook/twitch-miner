@@ -146,7 +146,8 @@ public sealed class AuthService(HttpClient http, MinerPaths paths, ILogger<AuthS
         }
     }
 
-    private static string? ExtractToken(string input)
+    /// <summary>The token from a pasted address with "#access_token=...", or a bare token; null if neither.</summary>
+    internal static string? ExtractToken(string input)
     {
         input = input.Trim();
         var i = input.IndexOf("access_token=", StringComparison.Ordinal);

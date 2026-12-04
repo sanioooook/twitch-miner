@@ -89,14 +89,7 @@ public sealed class PredictionService(
 
         var window = ev["prediction_window_seconds"]?.GetValue<double>() ?? 0;
         var createdAt = DateTimeOffset.TryParse(ev["created_at"]?.GetValue<string>(), out var c) ? c : DateTimeOffset.UtcNow;
-        var delay = settings.Delay ?? 6;
-        var betAt = settings.DelayMode switch
-        {
-            BetDelayMode.FromStart => Math.Min(delay, window),
-            BetDelayMode.Percentage => window * delay,
-            _ => Math.Max(window - delay, 0),
-        };
-        var wait = createdAt.AddSeconds(betAt) - DateTimeOffset.UtcNow;
+        var wait = createdAt.AddSeconds(BetDelaySeconds(window, settings)) - DateTimeOffset.UtcNow;
         if (wait <= TimeSpan.Zero)
             return;
 
@@ -154,10 +147,8 @@ public sealed class PredictionService(
             return;
         }
 
-        var amount = (int)Math.Min(channel.Points * (settings.Percentage ?? 5) / 100.0, settings.MaxPoints ?? 50_000);
-        if (settings.StealthMode == true && amount >= choice.TopPoints && choice.TopPoints > 0)
-            amount = (int)(choice.TopPoints - Random.Shared.Next(1, 6));
-        if (amount < 10)
+        var amount = BetAmount(channel.Points, settings, choice, stealthMargin: Random.Shared.Next(1, 6));
+        if (amount < MinimumBet)
         {
             logger.LogInformation("🔮 {Channel}: skipped \"{Title}\": the bet would be {Amount} points, Twitch needs at least 10",
                 channel, prediction.Title, amount);
@@ -215,8 +206,33 @@ public sealed class PredictionService(
         }
     }
 
+    /// <summary>Twitch rejects smaller bets.</summary>
+    internal const int MinimumBet = 10;
+
+    /// <summary>Seconds after the prediction opens at which to bet.</summary>
+    internal static double BetDelaySeconds(double window, BetSettings settings)
+    {
+        var delay = settings.Delay ?? 6;
+        return settings.DelayMode switch
+        {
+            BetDelayMode.FromStart => Math.Min(delay, window),
+            BetDelayMode.Percentage => window * delay,
+            _ => Math.Max(window - delay, 0),
+        };
+    }
+
+    /// <summary>Percentage of the balance, capped by MaxPoints; in stealth mode kept under the biggest bettor
+    /// of that outcome by <paramref name="stealthMargin"/> points.</summary>
+    internal static int BetAmount(int balance, BetSettings settings, Outcome choice, int stealthMargin)
+    {
+        var amount = (int)Math.Min(balance * (settings.Percentage ?? 5) / 100.0, settings.MaxPoints ?? 50_000);
+        if (settings.StealthMode == true && amount >= choice.TopPoints && choice.TopPoints > 0)
+            amount = (int)(choice.TopPoints - stealthMargin);
+        return amount;
+    }
+
     /// <summary>Copies the crowd numbers from a PubSub event and recomputes the derived values.</summary>
-    private static void UpdateOutcomes(List<Outcome> outcomes, JsonNode? source)
+    internal static void UpdateOutcomes(List<Outcome> outcomes, JsonNode? source)
     {
         if (source is not JsonArray list)
             return;
@@ -267,7 +283,7 @@ public sealed class PredictionService(
         };
     }
 
-    private static bool FilterPasses(BetFilter filter, Outcome choice, List<Outcome> outcomes, out double value)
+    internal static bool FilterPasses(BetFilter filter, Outcome choice, List<Outcome> outcomes, out double value)
     {
         value = filter.By switch
         {

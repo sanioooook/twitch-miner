@@ -182,12 +182,15 @@ public sealed class DropsHunter(
     }
 
     /// <summary>Active, earnable campaigns of the configured games, in config order, closest drop first.</summary>
-    private List<DropCampaign> WantedCampaigns(DropsOptions config, DateTimeOffset now)
+    private List<DropCampaign> WantedCampaigns(DropsOptions config, DateTimeOffset now) =>
+        WantedCampaigns(_campaigns, config, now);
+
+    internal static List<DropCampaign> WantedCampaigns(IEnumerable<DropCampaign> campaigns, DropsOptions config, DateTimeOffset now)
     {
         var result = new List<DropCampaign>();
         foreach (var name in config.Games)
         {
-            result.AddRange(_campaigns
+            result.AddRange(campaigns
                 .Where(c => GameMatches(c, name) && c.CanEarn(now, config.RequireLinkedAccount))
                 .OrderBy(c => c.MinutesToNextDrop(now))
                 .ThenBy(c => c.EndAt));
@@ -195,13 +198,13 @@ public sealed class DropsHunter(
         return result.Distinct().ToList();
     }
 
-    private static bool GameMatches(DropCampaign c, string name) =>
+    internal static bool GameMatches(DropCampaign c, string name) =>
         c.Game.DisplayName.Equals(name, StringComparison.OrdinalIgnoreCase)
         || c.Game.Name.Equals(name, StringComparison.OrdinalIgnoreCase)
         || (c.GameSlug?.Equals(name, StringComparison.OrdinalIgnoreCase) ?? false);
 
     /// <summary>The channel is live, plays the campaign's game, is allowed, and Twitch lists the campaign for it.</summary>
-    private static bool Counts(Channel channel, List<DropCampaign> wanted) =>
+    internal static bool Counts(Channel channel, List<DropCampaign> wanted) =>
         channel.IsOnline
         && channel.Game is not null
         && wanted.Any(c => c.Game.Id == channel.Game.Id
@@ -272,7 +275,7 @@ public sealed class DropsHunter(
         return found;
     }
 
-    private static bool GameNameMatches(JsonNode? game, IEnumerable<string> names)
+    internal static bool GameNameMatches(JsonNode? game, IEnumerable<string> names)
     {
         var values = new[] { DropCampaign.Str(game?["displayName"]), DropCampaign.Str(game?["name"]), DropCampaign.Str(game?["slug"]) };
         return names.Any(n => values.Any(v => v is not null && v.Equals(n, StringComparison.OrdinalIgnoreCase)));

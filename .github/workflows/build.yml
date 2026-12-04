@@ -1,4 +1,5 @@
-# Builds ready-to-run binaries (Native AOT, no .NET needed on the user's machine) for every platform.
+# Runs the tests, then builds ready-to-run binaries (Native AOT, no .NET needed on the user's machine)
+# for every platform. Nothing is built or released if a test fails.
 # - push to master: updates the "latest" pre-release with the newest build
 # - push of a tag like v1.2.3: makes a normal release v1.2.3
 name: Build
@@ -18,7 +19,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      # Tests that talk to the real Twitch (Category=Live) are skipped: CI must not depend on Twitch
+      - name: Test
+        run: dotnet test tests/TwitchMiner.Tests -c Release --filter "Category!=Live" --logger "console;verbosity=normal"
+
   build:
+    needs: test
     strategy:
       fail-fast: false
       matrix:

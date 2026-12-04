@@ -101,7 +101,7 @@ public sealed class AnalyticsStore(MinerPaths paths, ILogger<AnalyticsStore> log
     }
 
     /// <summary>WATCH_STREAK → "Watch Streak" (as the Python miner labels it).</summary>
-    private static string Pretty(string reason) =>
+    internal static string Pretty(string reason) =>
         string.Join(' ', reason.Split('_', StringSplitOptions.RemoveEmptyEntries)
             .Select(w => w.Length == 0 ? w : char.ToUpperInvariant(w[0]) + w[1..].ToLowerInvariant()));
 }

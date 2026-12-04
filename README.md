@@ -196,6 +196,24 @@ docker compose up -d
 Without a console (Docker), paste the login address into `data/login.txt` instead, or use the
 dashboard.
 
+## Tests
+
+```powershell
+dotnet test tests/TwitchMiner.Tests
+```
+
+The tests cover everything that works without Twitch: which channels get watched, drop campaigns,
+bet decisions and amounts, config files, chart history, dashboard security checks, search parsing,
+and that all dashboard languages have every key. GitHub Actions runs them before every build; a
+failing test stops the release.
+
+One test talks to the real Twitch (channel search, to notice when Twitch changes its API). It is
+skipped unless you ask for it:
+
+```powershell
+$env:TWITCHMINER_LIVE_TESTS = "1"; dotnet test tests/TwitchMiner.Tests --filter "Category=Live"
+```
+
 ## Planned
 
 - Community goals and Telegram notifications

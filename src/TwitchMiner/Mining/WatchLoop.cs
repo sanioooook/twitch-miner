@@ -62,7 +62,7 @@ public sealed class WatchLoop(
             }
         }
 
-        var watched = Select(all, options.CurrentValue.Priority);
+        var watched = Select(all, options.CurrentValue.Priority, hunter.IsEnabled, hunter.Target, now);
         playback.SetWatched(watched);
 
         var logins = watched.Select(c => c.Login).ToArray();
@@ -85,9 +85,11 @@ public sealed class WatchLoop(
         }
     }
 
-    private List<Channel> Select(IReadOnlyCollection<Channel> all, IReadOnlyList<Priority> priorities)
+    /// <summary>Fills the watch slots by the priority rules, in order.</summary>
+    /// <param name="huntingDrops">The drops hunter is on (drops.games set): only its target counts for Drops.</param>
+    internal static List<Channel> Select(IReadOnlyCollection<Channel> all, IReadOnlyList<Priority> priorities,
+        bool huntingDrops, Channel? dropsTarget, DateTimeOffset now)
     {
-        var now = DateTimeOffset.UtcNow;
         // Skip channels that went live less than 30 s ago: the API may not have the broadcast yet.
         // Channels found by the drops hunter are only watched through the Drops priority.
         var candidates = all.Where(c => c.IsOnline && now - c.OnlineAt > TimeSpan.FromSeconds(30) && c.Source != ChannelSource.Drops
@@ -124,9 +126,9 @@ public sealed class WatchLoop(
                     break;
                 case Priority.Drops:
                     // Drops progress only counts on one channel at a time
-                    if (hunter.IsEnabled)
+                    if (huntingDrops)
                     {
-                        if (hunter.Target is { IsOnline: true } target)
+                        if (dropsTarget is { IsOnline: true } target)
                             Take([target]);
                     }
                     else if (!selected.Any(c => c.HasDrops))

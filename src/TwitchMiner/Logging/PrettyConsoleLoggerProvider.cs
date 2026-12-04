@@ -90,7 +90,7 @@ public sealed partial class PrettyConsoleLoggerProvider(Func<bool> showEmoji) : 
     public void Dispose() { }
 
     /// <summary>Short area names for the console (the file log keeps the class name).</summary>
-    private static string Area(string category)
+    internal static string Area(string category)
     {
         var name = category[(category.LastIndexOf('.') + 1)..];
         return name switch
@@ -109,7 +109,7 @@ public sealed partial class PrettyConsoleLoggerProvider(Func<bool> showEmoji) : 
     }
 
     /// <summary>Message color by the event emoji it starts with.</summary>
-    private static string EventColor(string message)
+    internal static string EventColor(string message)
     {
         if (message.StartsWith("🥳")) return Green;       // went online
         if (message.StartsWith("😴")) return Red;         // went offline
@@ -173,6 +173,12 @@ public sealed partial class PrettyConsoleLoggerProvider(Func<bool> showEmoji) : 
         int width;
         try { width = Console.IsOutputRedirected ? 0 : Console.WindowWidth; }
         catch (IOException) { width = 0; }
+        return FitToWidth(text, prefixWidth, width);
+    }
+
+    /// <summary>Cuts <paramref name="text"/> with "…" so it fits after the prefix; width 0 = no limit.</summary>
+    internal static string FitToWidth(string text, int prefixWidth, int width)
+    {
         var room = width - prefixWidth - 1;
         if (room < 20 || DisplayWidth(text) <= room)
             return text;
@@ -186,7 +192,7 @@ public sealed partial class PrettyConsoleLoggerProvider(Func<bool> showEmoji) : 
         return text;
     }
 
-    private static int DisplayWidth(string text) => text.Sum(CharWidth);
+    internal static int DisplayWidth(string text) => text.Sum(CharWidth);
 
     /// <summary>CJK and fullwidth characters take two columns in the terminal.</summary>
     private static int CharWidth(char c) =>

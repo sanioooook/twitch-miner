@@ -241,24 +241,33 @@ internal sealed class PubSubConnection(int index, AuthService auth, ChannelWrite
                 }
                 break;
             case "MESSAGE":
-                var topic = frame["data"]?["topic"]?.GetValue<string>();
-                var inner = frame["data"]?["message"]?.GetValue<string>();
-                if (topic is null || inner is null)
-                    break;
-                var dot = topic.IndexOf('.');
-                try
-                {
-                    var parsed = JsonNode.Parse(inner);
-                    if (parsed is not null)
-                        output.TryWrite(new PubSubMessage(topic[..dot], topic[(dot + 1)..], parsed));
-                }
-                catch (JsonException)
-                {
-                    logger.LogDebug("PubSub #{Index}: bad message {Inner}", index, inner);
-                }
+                if (ParseMessage(frame) is { } message)
+                    output.TryWrite(message);
+                else
+                    logger.LogDebug("PubSub #{Index}: bad message {Frame}", index, text);
                 break;
         }
         return true;
+    }
+
+    /// <summary>A MESSAGE frame → topic name, the id after the first dot, and the inner JSON; null if malformed.</summary>
+    internal static PubSubMessage? ParseMessage(JsonNode frame)
+    {
+        var topic = frame["data"]?["topic"]?.GetValue<string>();
+        var inner = frame["data"]?["message"]?.GetValue<string>();
+        if (topic is null || inner is null)
+            return null;
+        var dot = topic.IndexOf('.');
+        if (dot <= 0)
+            return null;
+        try
+        {
+            return JsonNode.Parse(inner) is { } parsed ? new PubSubMessage(topic[..dot], topic[(dot + 1)..], parsed) : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private Task SendTopicAsync(string type, Topic topic)
