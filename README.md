@@ -9,6 +9,8 @@ background and collects everything Twitch gives viewers, without downloading any
 - a local web dashboard with charts and settings, in 13 languages;
 - several Twitch accounts in one process.
 
+![Dashboard: points chart with bets and watch streaks, channels, drop campaigns](docs/images/dashboard-stats.png)
+
 It started as a rewrite of
 [Twitch-Channel-Points-Miner-v2](https://github.com/rdavydov/Twitch-Channel-Points-Miner-v2)
 (Python), with drops progress that works after Twitch's October 2026 change.
@@ -161,16 +163,21 @@ The miner can sit in a channel's IRC chat (read only, it never writes): `Always`
 
 - **Statistics:** points chart per channel with watch-streak and bet markers, live status of
   every channel, drop campaign progress.
-- **Settings:** search Twitch for a streamer and add them, reorder or remove channels, switch a
-  channel off completely (it stays in the list) or only some features (watching, streak, bonus,
-  moments, raids, drops, bets, chat), bet settings, defaults for all channels, drop games, watch
-  priority. Changes are saved into `config.json` and apply right away, no restart.
+- **Settings:** search Twitch for a streamer and add them, drag channels to reorder them, remove
+  them, switch a channel off completely (it stays in the list) or only some features (watching,
+  streak, bonus, moments, raids, drops, bets, chat), bet settings, defaults for all channels, drop
+  games picked from Twitch's game search, watch priority. Changes are saved into `config.json` and
+  apply right away, no restart.
 - **Accounts:** add or remove Twitch accounts and switch between them.
 - **Language:** English, Українська, Русский, Deutsch, Français, Español, Italiano, Polski,
   Português, Türkçe, 日本語, 中文, 한국어.
 
 Saving from the dashboard rewrites `config.json`, so comments in it are lost; the original is
 kept once as `config.json.bak`.
+
+![Dashboard settings: defaults, channels with their own settings, drop games, watch priority](docs/images/dashboard-settings.png)
+
+The screenshots use made-up channels and numbers.
 
 ## Several accounts
 
