@@ -157,5 +157,6 @@
   "defaults.hint": "Obowiązują każdy kanał bez własnej wartości. Obramowane zmieniono tutaj, pozostałe to wartości wbudowane.",
   "prio.drag": "Przeciągnij, aby zmienić kolejność reguł (albo zaznacz i naciśnij ↑ ↓)",
   "prio.last": "Potrzebna jest co najmniej jedna reguła: najpierw włącz inną",
-  "games.viewers": "{n} widzów teraz"
+  "games.viewers": "{n} widzów teraz",
+  "chart.reset": "Resetuj powiększenie"
 }

@@ -157,5 +157,6 @@
   "defaults.hint": "Valgono per ogni canale che non imposta un proprio valore. I chip bordati sono modificati qui, gli altri sono i valori integrati.",
   "prio.drag": "Trascina per cambiare l'ordine delle regole (oppure selezionala e premi ↑ ↓)",
   "prio.last": "Serve almeno una regola: prima attivane un'altra",
-  "games.viewers": "{n} spettatori ora"
+  "games.viewers": "{n} spettatori ora",
+  "chart.reset": "Reimposta zoom"
 }

@@ -157,5 +157,6 @@
   "defaults.hint": "Kendi değeri olmayan her kanal için geçerlidir. Çerçeveli çipler burada değiştirildi, diğerleri yerleşik değerlerdir.",
   "prio.drag": "Kuralların sırasını değiştirmek için sürükleyin (ya da seçip ↑ ↓ tuşlarına basın)",
   "prio.last": "En az bir kural gerekli: önce başka birini açın",
-  "games.viewers": "şu an {n} izleyici"
+  "games.viewers": "şu an {n} izleyici",
+  "chart.reset": "Yakınlaştırmayı sıfırla"
 }

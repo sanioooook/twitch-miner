@@ -157,5 +157,6 @@
   "defaults.hint": "Used by every channel that doesn't set its own value. Outlined chips are changed here; the others are the built-in values.",
   "prio.drag": "Drag to change the order of the rules (or focus it and press ↑ ↓)",
   "prio.last": "At least one rule is needed: turn on another one first",
-  "games.viewers": "{n} watching now"
+  "games.viewers": "{n} watching now",
+  "chart.reset": "Reset zoom"
 }

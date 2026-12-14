@@ -157,5 +157,6 @@
   "defaults.hint": "S'appliquent à chaque chaîne qui ne définit pas sa propre valeur. Les puces entourées sont modifiées ici, les autres sont les valeurs intégrées.",
   "prio.drag": "Faites glisser pour changer l'ordre des règles (ou sélectionnez et appuyez sur ↑ ↓)",
   "prio.last": "Il faut au moins une règle : activez-en d'abord une autre",
-  "games.viewers": "{n} spectateurs en ce moment"
+  "games.viewers": "{n} spectateurs en ce moment",
+  "chart.reset": "Réinitialiser le zoom"
 }

@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Twitch Miner</title>
-<script src="https://cdn.jsdelivr.net/npm/apexcharts@3.54.1/dist/apexcharts.min.js"></script>
+<!-- Chart.js (MIT) with its zoom and annotation plugins (MIT) -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.3/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@3.0.2/dist/chartjs-plugin-zoom.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.1.0/dist/chartjs-plugin-annotation.min.js"></script>
 <style>
   :root {
     --bg: #f6f6f8; --panel: #ffffff; --text: #1d1d22; --muted: #6b6b76; --line: #e3e3e8;
@@ -61,7 +64,10 @@
   input[type=number] { width: 90px; }
   .stats { display: flex; gap: 18px; flex-wrap: wrap; color: var(--muted); font-size: 13px; margin: 4px 0 8px; }
   .stats b { color: var(--text); font-variant-numeric: tabular-nums; }
-  #chart { min-height: 360px; }
+  .chartbox { position: relative; }
+  #chart { height: 380px; position: relative; }
+  #chart .empty { padding-top: 160px; text-align: center; }
+  #zoomReset { position: absolute; top: 0; right: 0; z-index: 2; font-size: 12px; padding: 3px 10px; }
   .campaign { padding: 8px 4px; border-top: 1px solid var(--line); }
   .campaign:first-of-type { border-top: 0; }
   .drop { display: grid; grid-template-columns: 1fr 120px 90px; gap: 8px; align-items: center; font-size: 13px; padding: 2px 0; }
@@ -171,7 +177,7 @@
           <button data-days="0" data-i18n="range.all"></button>
         </div>
         <div class="stats" id="stats"></div>
-        <div id="chart"></div>
+        <div class="chartbox"><button id="zoomReset" data-i18n="chart.reset" hidden></button><div id="chart"></div></div>
       </section>
       <section class="panel">
         <h2 data-i18n="campaigns"></h2>
@@ -449,34 +455,84 @@ function renderSeries(s) {
       `<span>${t("stat.bets")} <b>${sum("PREDICTION_MADE")}</b> ${t("stat.betsDetail", { w: sum("WIN"), l: sum("LOSE") })}</span><span>${t("stat.streaks")} <b>${sum("WATCH_STREAK")}</b></span>`
     : `<span>${t("noData")}</span>`;
 
-  const annotations = s.annotations.slice(-150).map(a => ({
-    x: a.x, borderColor: markColor(a.type), strokeDashArray: a.type === "WATCH_STREAK" ? 3 : 0,
-    // Streaks happen every stream: a thin line is enough, labels would bury the bets
-    label: a.type === "WATCH_STREAK" ? { text: "" } : { text: a.text.length > 40 ? a.text.slice(0, 39) + "…" : a.text, orientation: "vertical",
-      borderColor: markColor(a.type), style: { color: "#fff", background: markColor(a.type), fontSize: "10px" } },
-  }));
   if (chart) { chart.destroy(); chart = null; }
-  if (typeof ApexCharts === "undefined") { $("chart").textContent = t("chart.noLib"); return; }
-  chart = new ApexCharts($("chart"), {
-    chart: { type: "area", height: 380, background: "transparent", foreColor: css("--muted"), animations: { enabled: false },
-      zoom: { type: "x", enabled: true, autoScaleYaxis: true }, toolbar: { tools: { download: false } },
-      events: { beforeZoom: (_, { xaxis }) => { axisSpan = xaxis.max - xaxis.min; return { xaxis }; },
-                beforeResetZoom: () => { axisSpan = data.length > 1 ? data.at(-1).x - data[0].x : 0; } } },
-    theme: { mode: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light" },
-    series: [{ name: t("chart.points"), data }],
-    colors: [css("--accent")],
-    stroke: { curve: "stepline", width: 2 },
-    fill: { type: "gradient", gradient: { opacityFrom: .35, opacityTo: .02 } },
-    dataLabels: { enabled: false },
-    grid: { borderColor: css("--line") },
-    xaxis: { type: "datetime", labels: { datetimeUTC: false, formatter: (v, ts) => axisLabel(ts ?? v) } },
-    yaxis: { labels: { formatter: v => fmt(Math.round(v)) } },
-    annotations: { xaxis: annotations },
-    tooltip: { custom: ({ dataPointIndex }) => { const p = data[dataPointIndex];
-      return `<div style="padding:6px 10px">${date(p.x)}<br><b>${fmt(p.y)}</b> ${esc(p.z)}</div>`; } },
-    noData: { text: t("noData") },
+  $("zoomReset").hidden = true;
+  if (typeof Chart === "undefined") { $("chart").textContent = t("chart.noLib"); return; }
+  if (!data.length) { $("chart").innerHTML = `<div class="empty">${t("noData")}</div>`; return; }
+  $("chart").innerHTML = "<canvas></canvas>";
+
+  // Streaks happen every stream: a thin dashed line is enough, labels would bury the bets.
+  // A bet's result comes minutes after the bet: bets are labelled at the top, results at the bottom.
+  const marks = Object.fromEntries(s.annotations.slice(-150).map((a, i) => {
+    const color = markColor(a.type), streak = a.type === "WATCH_STREAK";
+    // Lines go under the points line, labels over everything (a result's line would cross its bet's label)
+    return ["m" + i, { type: "line", scaleID: "x", value: a.x, borderColor: color, borderWidth: streak ? 1 : 1.5,
+      borderDash: streak ? [3, 3] : [], drawTime: "beforeDatasetsDraw",
+      label: streak ? { display: false } : { display: true, content: a.text.length > 40 ? a.text.slice(0, 39) + "…" : a.text,
+        drawTime: "afterDraw", rotation: 270, position: a.type === "PREDICTION_MADE" ? "start" : "end", backgroundColor: color,
+        color: "#fff", font: { size: 10 }, padding: 3, borderRadius: 3 } }];
+  }));
+  const accent = css("--accent"), line = css("--line"), muted = css("--muted");
+  const full = { min: data[0].x, max: data.at(-1).x };
+  chart = new Chart($("chart").querySelector("canvas"), {
+    type: "line",
+    data: { datasets: [{ label: t("chart.points"), data, stepped: "after", pointRadius: 0, pointHitRadius: 6, borderWidth: 2,
+      borderColor: accent, fill: "start",
+      backgroundColor: ({ chart: c }) => {
+        if (!c.chartArea) return "transparent";
+        const g = c.ctx.createLinearGradient(0, c.chartArea.top, 0, c.chartArea.bottom);
+        g.addColorStop(0, accent + "59"); g.addColorStop(1, accent + "05");
+        return g;
+      } }] },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false, normalized: true,
+      interaction: { mode: "nearest", axis: "x", intersect: false },
+      scales: {
+        x: { type: "linear", min: full.min, max: full.max, grid: { color: line }, border: { color: line },
+          ticks: { color: muted, maxRotation: 0, autoSkip: false, callback: v => axisLabel(v) },
+          afterBuildTicks: scale => { axisSpan = scale.max - scale.min; scale.ticks = timeTicks(scale.min, scale.max, scale.width); } },
+        y: { grid: { color: line }, border: { color: line }, ticks: { color: muted, callback: v => fmt(Math.round(v)) } },
+      },
+      plugins: {
+        legend: { display: false },
+        tooltip: { backgroundColor: css("--panel"), borderColor: line, borderWidth: 1, titleColor: css("--text"), bodyColor: css("--text"),
+          displayColors: false, callbacks: { title: items => date(items[0].parsed.x), label: item => `${fmt(item.parsed.y)} ${item.raw.z ?? ""}` } },
+        annotation: { annotations: marks },
+        // Drag across the chart or use the wheel to zoom in on a time span
+        zoom: { limits: { x: { min: full.min, max: full.max, minRange: 10 * 60e3 } },
+          zoom: { mode: "x", wheel: { enabled: true }, drag: { enabled: true, backgroundColor: accent + "26", borderColor: accent, borderWidth: 1 },
+            onZoomComplete: ({ chart: c }) => { $("zoomReset").hidden = !c.isZoomedOrPanned(); } } },
+      },
+    },
   });
-  chart.render();
+}
+
+$("zoomReset").onclick = () => { chart?.resetZoom(); $("zoomReset").hidden = true; };
+$("chart").ondblclick = () => $("zoomReset").click();
+
+/** Time axis ticks on round local times (whole hours, midnights...), about one per 90 px. */
+function timeTicks(min, max, width) {
+  const H = 3600e3, steps = [5 * 60e3, 15 * 60e3, 30 * 60e3, H, 2 * H, 3 * H, 6 * H, 12 * H, DAY_MS, 2 * DAY_MS, 7 * DAY_MS, 14 * DAY_MS, 30 * DAY_MS];
+  const want = Math.max(2, Math.floor(width / 90));
+  const step = steps.find(st => (max - min) / st <= want) ?? steps.at(-1);
+  const ticks = [], d = new Date(min);
+  if (step < DAY_MS) {
+    d.setMinutes(0, 0, 0);
+    while (d.getTime() <= max) {
+      const ms = d.getTime(), mins = d.getHours() * 60 + d.getMinutes();
+      if (ms >= min && mins % (step / 60e3) === 0) ticks.push({ value: ms });
+      d.setMinutes(d.getMinutes() + Math.min(step, H) / 60e3);
+    }
+  } else {
+    d.setHours(0, 0, 0, 0);
+    const days = step / DAY_MS;
+    while (d.getTime() <= max) {
+      if (d.getTime() >= min && (days < 7 || (days === 7 ? d.getDay() === 1 : d.getDate() === 1 || (days === 14 && d.getDate() === 15))))
+        ticks.push({ value: d.getTime() });
+      d.setDate(d.getDate() + (days < 7 ? days : 1));
+    }
+  }
+  return ticks;
 }
 
 function select(login) {

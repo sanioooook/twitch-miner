@@ -157,5 +157,6 @@
   "defaults.hint": "Gelten für jeden Kanal ohne eigenen Wert. Umrandete Chips sind hier geändert, die anderen sind die eingebauten Werte.",
   "prio.drag": "Ziehen, um die Reihenfolge der Regeln zu ändern (oder auswählen und ↑ ↓ drücken)",
   "prio.last": "Mindestens eine Regel ist nötig: zuerst eine andere einschalten",
-  "games.viewers": "{n} Zuschauer gerade"
+  "games.viewers": "{n} Zuschauer gerade",
+  "chart.reset": "Zoom zurücksetzen"
 }
