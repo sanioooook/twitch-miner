@@ -349,7 +349,7 @@ function showTab(next) {
   document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === next));
   $("tab-stats").hidden = next !== "stats";
   $("tab-settings").hidden = next !== "settings";
-  if (next === "settings") loadConfig(); else loadSeries();
+  if (next === "settings") loadConfig(); else loadStatus().then(loadSeries).catch(() => {});
 }
 document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => showTab(b.dataset.tab));
 
@@ -637,7 +637,9 @@ function startRowDrag(list, movable, row, handle, e, onOrder) {
   let lastY = e.clientY, scroll = 0, frame = 0;
   row.classList.add("dragging");
   document.body.classList.add("dragging-row");
-  handle.setPointerCapture(e.pointerId);
+  // Listen on the window, not the handle: moving the row in the list detaches the handle for a moment,
+  // which drops pointer capture, and the pointer may leave the handle while rows slide
+  const pointerId = e.pointerId;
 
   const follow = () => {
     const p = pointerIn(lastY);
@@ -665,14 +667,18 @@ function startRowDrag(list, movable, row, handle, e, onOrder) {
   };
   frame = requestAnimationFrame(tick);
 
-  handle.onpointermove = ev => {
+  const move = ev => {
+    if (ev.pointerId !== pointerId) return;
     lastY = ev.clientY;
     const edge = 70;
     scroll = ev.clientY < edge ? -Math.ceil((edge - ev.clientY) / 6) : ev.clientY > innerHeight - edge ? Math.ceil((ev.clientY - innerHeight + edge) / 6) : 0;
     follow();
   };
-  handle.onpointerup = handle.onpointercancel = () => {
-    handle.onpointermove = handle.onpointerup = handle.onpointercancel = null;
+  const end = ev => {
+    if (ev.pointerId !== pointerId) return;
+    removeEventListener("pointermove", move);
+    removeEventListener("pointerup", end);
+    removeEventListener("pointercancel", end);
     cancelAnimationFrame(frame);
     document.body.classList.remove("dragging-row");
     // Settle into the new place, then save the order
@@ -684,6 +690,9 @@ function startRowDrag(list, movable, row, handle, e, onOrder) {
       if (order.join("\n") !== startKeys) onOrder(order);
     });
   };
+  addEventListener("pointermove", move);
+  addEventListener("pointerup", end);
+  addEventListener("pointercancel", end);
 }
 
 /** Wires a row's handle: drag with the pointer, or ↑ ↓ keys when it has focus. */
@@ -854,11 +863,15 @@ function changed() {
   saveTimer = setTimeout(save, 500);
 }
 
+let statusAfterSave = 0;
 async function save() {
   try {
     const { channels, followers, priority, defaults, drops } = cfg;
     await api("/api/config", { method: "PUT", body: JSON.stringify({ channels, followers, priority, defaults, drops }) });
     $("saved").textContent = t("save.ok");
+    // The miner picks up the saved file and loads added channels within a few seconds
+    clearTimeout(statusAfterSave);
+    statusAfterSave = setTimeout(() => loadStatus().catch(() => {}), 4000);
   } catch (e) {
     $("saved").className = "err"; $("saved").textContent = t("save.err", { error: e.message });
   }

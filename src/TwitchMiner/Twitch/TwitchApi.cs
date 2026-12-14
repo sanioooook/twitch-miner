@@ -234,13 +234,14 @@ public sealed class TwitchApi(GqlClient gql, ILogger<TwitchApi> logger)
         return Drops.DropCampaign.Str(data?["game"]?["slug"]);
     }
 
-    public async Task<bool> ClaimDropAsync(string dropInstanceId, CancellationToken ct)
+    /// <summary>Claims a finished drop; returns Twitch's status ("ELIGIBLE_FOR_ALL", "DROP_INSTANCE_ALREADY_CLAIMED", ...),
+    /// null if there was no answer.</summary>
+    public async Task<string?> ClaimDropAsync(string dropInstanceId, CancellationToken ct)
     {
         var data = await gql.QueryAsync(GqlOperations.ClaimDropRewards, new JsonObject
         {
             ["input"] = new JsonObject { ["dropInstanceID"] = dropInstanceId },
         }, ct);
-        var status = data?["claimDropRewards"]?["status"]?.GetValue<string>();
-        return status is "ELIGIBLE_FOR_ALL" or "DROP_INSTANCE_ALREADY_CLAIMED";
+        return data?["claimDropRewards"]?["status"]?.GetValue<string>();
     }
 }

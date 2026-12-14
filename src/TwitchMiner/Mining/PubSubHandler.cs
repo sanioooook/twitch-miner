@@ -92,12 +92,8 @@ public sealed class PubSubHandler(
                 }
                 else if (message.Type == "drop-claim" && message.Data?["drop_instance_id"]?.GetValue<string>() is { } instanceId)
                 {
-                    var what = dropId is null ? null : hunter.DescribeDrop(dropId);
-                    if (await api.ClaimDropAsync(instanceId, ct))
-                        logger.LogInformation("📦 Claimed drop {Drop}", what ?? dropId);
-                    else
-                        logger.LogWarning("Couldn't claim drop {Drop}. Is the game account linked?", what ?? dropId);
-                    hunter.MarkDirty();
+                    var what = (dropId is null ? null : hunter.DescribeDrop(dropId)) ?? dropId ?? instanceId;
+                    await claimer.ClaimOnceAsync(instanceId, what, ct);
                 }
                 break;
 
