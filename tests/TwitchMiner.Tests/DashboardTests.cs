@@ -85,12 +85,12 @@ public class DashboardTests
     }
 
     [Fact]
-    public void Game_search_needs_two_characters_and_asks_for_games()
+    public async Task Game_search_needs_two_characters_and_asks_for_games()
     {
         Assert.Null(DashboardServer.GameSearchRequest("g"));
         using var request = DashboardServer.GameSearchRequest(" genshin ")!;
         Assert.False(request.Headers.Contains("Authorization"));
-        var body = JsonNode.Parse(request.Content!.ReadAsStringAsync().Result)!;
+        var body = JsonNode.Parse(await request.Content!.ReadAsStringAsync())!;
         Assert.Contains("games{", body["query"]!.GetValue<string>());
         Assert.Equal("genshin", body["variables"]!["q"]!.GetValue<string>());
     }
