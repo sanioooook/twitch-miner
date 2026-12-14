@@ -4,7 +4,8 @@ A Twitch channel points and drops miner written in .NET 10. It "watches" your ch
 background and collects everything Twitch gives viewers, without downloading any video:
 
 - channel points for watching, bonus chests, watch streaks, raids and moments;
-- drops: it finds a live channel with drops for the games you list, farms them and claims them;
+- drops: it finds a live channel with drops for the games you list, farms them and claims them
+  (drops that come from watching your own channels are claimed too);
 - optional bets on predictions, with presets;
 - a local web dashboard with charts and settings, in 13 languages;
 - several Twitch accounts in one process.
@@ -135,6 +136,10 @@ List the games in `drops.games` (or on the Settings tab). The miner then:
 Drops progress at most one minute per minute, on one channel at a time. That is Twitch's limit.
 Campaigns for a game account you haven't linked are skipped (the link is logged).
 
+Without any games listed, drops still progress while the miner watches your own channels, for
+whatever game they stream, and are claimed when ready. To stop that, switch off "Drops" for a
+channel or in the defaults.
+
 ### Predictions (bets)
 
 Off by default. Turn on "Bets" for a channel (or for all channels in the defaults) and pick a
@@ -252,8 +257,8 @@ bet decisions and amounts, config files, chart history, dashboard security check
 and that all dashboard languages have every key. GitHub Actions runs them before every build; a
 failing test stops the release.
 
-Two tests talk to the real Twitch (channel search, and whether Twitch still knows every request the
-miner sends), to notice when Twitch changes its API. GitHub Actions runs them daily; locally they are
+Three tests talk to the real Twitch (channel search, game search, and whether Twitch still knows
+every request the miner sends), to notice when Twitch changes its API. GitHub Actions runs them daily; locally they are
 skipped unless you ask for them:
 
 ```powershell
