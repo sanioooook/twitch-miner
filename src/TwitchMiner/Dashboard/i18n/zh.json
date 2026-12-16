@@ -160,6 +160,7 @@
   "games.viewers": "当前 {n} 人观看",
   "chart.reset": "重置缩放",
   "update.source": "新版本 <b>{version}</b> 已发布（<a href=\"{url}\" target=\"_blank\" rel=\"noopener\">更新内容</a>）。当前版本由源代码构建：请运行 <code>git pull</code> 并重新构建（使用 Docker：<code>docker compose up -d --build</code>）。",
+  "update.docker": "新版本 <b>{version}</b> 已发布（<a href=\"{url}\" target=\"_blank\" rel=\"noopener\">更新内容</a>）。请获取新镜像：先运行 <code>docker compose pull</code>，再运行 <code>docker compose up -d</code>。",
   "version.title": "版本",
   "version.yours": "当前构建",
   "version.source": "由源代码构建",

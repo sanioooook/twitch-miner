@@ -160,6 +160,7 @@
   "games.viewers": "şu an {n} izleyici",
   "chart.reset": "Yakınlaştırmayı sıfırla",
   "update.source": "Yeni sürüm <b>{version}</b> çıktı (<a href=\"{url}\" target=\"_blank\" rel=\"noopener\">yenilikler</a>). Bu derleme kaynak koddan yapıldı: <code>git pull</code> çalıştırıp yeniden derleyin (Docker ile: <code>docker compose up -d --build</code>).",
+  "update.docker": "Yeni sürüm <b>{version}</b> çıktı (<a href=\"{url}\" target=\"_blank\" rel=\"noopener\">yenilikler</a>). Yeni imajı alın: <code>docker compose pull</code>, ardından <code>docker compose up -d</code>.",
   "version.title": "Sürüm",
   "version.yours": "Mevcut derleme",
   "version.source": "kaynak koddan",

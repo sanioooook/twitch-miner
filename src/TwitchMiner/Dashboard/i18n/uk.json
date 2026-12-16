@@ -160,6 +160,7 @@
   "games.viewers": "{n} глядачів зараз",
   "chart.reset": "Скинути масштаб",
   "update.source": "Вийшла нова версія <b>{version}</b> (<a href=\"{url}\" target=\"_blank\" rel=\"noopener\">що нового</a>). Цю збірку зроблено з вихідного коду: виконайте <code>git pull</code> і зберіть її знову (у Docker: <code>docker compose up -d --build</code>).",
+  "update.docker": "Вийшла нова версія <b>{version}</b> (<a href=\"{url}\" target=\"_blank\" rel=\"noopener\">що нового</a>). Завантажте новий образ: <code>docker compose pull</code>, потім <code>docker compose up -d</code>.",
   "version.title": "Версія",
   "version.yours": "Поточна збірка",
   "version.source": "з вихідного коду",

@@ -160,6 +160,7 @@
   "games.viewers": "{n} espectadores agora",
   "chart.reset": "Redefinir zoom",
   "update.source": "Saiu a nova versão <b>{version}</b> (<a href=\"{url}\" target=\"_blank\" rel=\"noopener\">novidades</a>). Esta compilação é do código-fonte: execute <code>git pull</code> e compile de novo (com Docker: <code>docker compose up -d --build</code>).",
+  "update.docker": "Saiu a nova versão <b>{version}</b> (<a href=\"{url}\" target=\"_blank\" rel=\"noopener\">novidades</a>). Baixe a nova imagem: <code>docker compose pull</code> e depois <code>docker compose up -d</code>.",
   "version.title": "Versão",
   "version.yours": "Compilação atual",
   "version.source": "do código-fonte",

@@ -1,9 +1,13 @@
 services:
   twitch-miner:
+    # The ready image is used when there is one; `docker compose up -d --build` builds from this source instead
+    image: ghcr.io/sanioooook/twitch-miner:latest
     build: .
     container_name: twitch-miner
     restart: unless-stopped
-    # Needed once for the first login: `docker compose run --rm twitch-miner` shows the login link
+    # To run without root: create the ./run folder yourself first, it must belong to this user
+    # user: "1000:1000"
+    # For pasting the login address into the console; the dashboard can do it too
     stdin_open: true
     tty: true
     volumes:

@@ -57,6 +57,9 @@ public sealed class UpdateChecker(IOptionsMonitor<MinerOptions> options, ILogger
     public static string CurrentVersion { get; } =
         typeof(UpdateChecker).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0-local";
 
+    /// <summary>Running from the published Docker image (Dockerfile.release sets the variable).</summary>
+    public static bool DockerImage { get; } = Environment.GetEnvironmentVariable("TWITCHMINER_IMAGE") == "1";
+
     private static HttpClient CreateClient()
     {
         var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
@@ -118,9 +121,7 @@ public sealed class UpdateChecker(IOptionsMonitor<MinerOptions> options, ILogger
             {
                 _announced = latest.Version;
                 logger.LogWarning("⬆️ A new version is out: {Version} ({Url}). {HowTo}", latest.Version, latest.Url,
-                    kind == BuildKind.Local
-                        ? "This build is from source: get the new code (git pull) and build it again"
-                        : "Run the update script next to the program, or download it by hand");
+                    HowToUpdate(kind, DockerImage));
             }
             return Status;
         }
@@ -144,6 +145,13 @@ public sealed class UpdateChecker(IOptionsMonitor<MinerOptions> options, ILogger
         logger.LogDebug("Update check: GitHub answered {Status} for {Path}", (int)response.StatusCode, path);
         return null;
     }
+
+    internal static string HowToUpdate(BuildKind kind, bool dockerImage) => kind switch
+    {
+        BuildKind.Local => "This build is from source: get the new code (git pull) and build it again",
+        _ when dockerImage => "Get the new image: docker compose pull, then docker compose up -d",
+        _ => "Run the update script next to the program, or download it by hand",
+    };
 
     internal static Comparison? ParseComparison(JsonNode? answer) =>
         answer?["ahead_by"]?.GetValue<int>() is { } ahead && answer["behind_by"]?.GetValue<int>() is { } behind

@@ -1,0 +1,12 @@
+# The published image (ghcr.io/sanioooook/twitch-miner): packs the Linux binaries GitHub Actions has
+# already built, so nothing is compiled here. To build an image from the source use Dockerfile.
+# Build context: amd64/TwitchMiner, arm64/TwitchMiner and config.example.json
+FROM mcr.microsoft.com/dotnet/runtime-deps:10.0
+ARG TARGETARCH
+WORKDIR /app
+COPY ${TARGETARCH}/TwitchMiner config.example.json /app/
+# Mount a folder here: config.json is created in it, the token goes to /config/data
+VOLUME /config
+# TWITCHMINER_IMAGE: the miner then explains updating with "docker compose pull", not the update script
+ENV TWITCHMINER_CONFIG=/config/config.json TWITCHMINER_IMAGE=1
+ENTRYPOINT ["/app/TwitchMiner"]

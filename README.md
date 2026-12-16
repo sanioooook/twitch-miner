@@ -48,7 +48,39 @@ No .NET or anything else to install: every release is one ready-to-run file.
 Keep the console window open while it mines; Ctrl+C stops it. Everything the miner keeps (config,
 token, history, logs) stays in that folder.
 
+### Docker
+
+There is a ready image for x64 and ARM64 (Raspberry Pi 4/5): `ghcr.io/sanioooook/twitch-miner`.
+Put this `docker-compose.yml` into a folder of its own:
+
+```yaml
+services:
+  twitch-miner:
+    image: ghcr.io/sanioooook/twitch-miner:latest
+    container_name: twitch-miner
+    restart: unless-stopped
+    # user: "1000:1000"
+    volumes:
+      - ./run:/config
+    environment:
+      TWITCHMINER_dashboard__host: "+"
+    ports:
+      - "127.0.0.1:5012:5012"
+```
+
+Start it with `docker compose up -d`, open <http://localhost:5012/> on the same machine and log in there
+(steps 4 and 5 above). Config, token, history and logs are kept in the `run` folder.
+
+- **Tags:** `latest` is the newest numbered release, a number (`0.1.4-beta`) stays on that release,
+  `edge` is built from every change and may be less tested.
+- **Without root:** uncomment `user:` with your own user and group id (`id -u`, `id -g`) and create the
+  `run` folder yourself before the first start. If Docker creates it, it belongs to root and the miner
+  stops with "Permission denied".
+
 ### Updating
+
+Docker: `docker compose pull`, then `docker compose up -d`. For the downloaded program:
+
 
 The miner writes its version to the log at start, and checks GitHub for a newer build then and every
 6 hours (turn it off with `"checkUpdates": false`). The dashboard shows both versions at the bottom of
@@ -237,11 +269,11 @@ One self-contained exe (Native AOT, about 15 MB):
 dotnet publish src/TwitchMiner -c Release -r win-x64 -o publish
 ```
 
-Docker (`./run` is mounted as `/config`, the dashboard is at <http://localhost:5012/> on this machine only):
+Docker image from this source instead of the [ready one](#docker) (`./run` is mounted as `/config`, the
+dashboard is at <http://localhost:5012/> on this machine only):
 
 ```powershell
-docker compose run --rm twitch-miner   # first time: shows the login link
-docker compose up -d
+docker compose up -d --build
 ```
 
 To update a build from source, run `git pull` and build it again (Docker: `docker compose up -d --build`).

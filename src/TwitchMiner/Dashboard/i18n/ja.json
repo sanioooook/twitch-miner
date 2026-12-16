@@ -160,6 +160,7 @@
   "games.viewers": "現在 {n} 人が視聴中",
   "chart.reset": "ズームをリセット",
   "update.source": "新しいバージョン <b>{version}</b> が公開されました（<a href=\"{url}\" target=\"_blank\" rel=\"noopener\">変更点</a>）。このビルドはソースから作成されています。<code>git pull</code> を実行して再ビルドしてください（Docker の場合: <code>docker compose up -d --build</code>）。",
+  "update.docker": "新しいバージョン <b>{version}</b> が公開されました（<a href=\"{url}\" target=\"_blank\" rel=\"noopener\">変更点</a>）。新しいイメージを取得してください: <code>docker compose pull</code> のあと <code>docker compose up -d</code>。",
   "version.title": "バージョン",
   "version.yours": "現在のビルド",
   "version.source": "ソースからビルド",

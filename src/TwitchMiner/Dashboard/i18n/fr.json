@@ -160,6 +160,7 @@
   "games.viewers": "{n} spectateurs en ce moment",
   "chart.reset": "Réinitialiser le zoom",
   "update.source": "La nouvelle version <b>{version}</b> est disponible (<a href=\"{url}\" target=\"_blank\" rel=\"noopener\">nouveautés</a>). Ce build vient du code source : lancez <code>git pull</code> et recompilez (avec Docker : <code>docker compose up -d --build</code>).",
+  "update.docker": "La nouvelle version <b>{version}</b> est disponible (<a href=\"{url}\" target=\"_blank\" rel=\"noopener\">nouveautés</a>). Récupérez la nouvelle image : <code>docker compose pull</code>, puis <code>docker compose up -d</code>.",
   "version.title": "Version",
   "version.yours": "Build actuel",
   "version.source": "compilé depuis les sources",

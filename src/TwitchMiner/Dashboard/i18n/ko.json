@@ -160,6 +160,7 @@
   "games.viewers": "현재 시청자 {n}명",
   "chart.reset": "확대 초기화",
   "update.source": "새 버전 <b>{version}</b>이(가) 나왔습니다(<a href=\"{url}\" target=\"_blank\" rel=\"noopener\">변경 사항</a>). 이 빌드는 소스에서 만들어졌습니다. <code>git pull</code>을 실행하고 다시 빌드하세요(Docker: <code>docker compose up -d --build</code>).",
+  "update.docker": "새 버전 <b>{version}</b>이(가) 나왔습니다(<a href=\"{url}\" target=\"_blank\" rel=\"noopener\">변경 사항</a>). 새 이미지를 받으세요: <code>docker compose pull</code> 실행 후 <code>docker compose up -d</code>.",
   "version.title": "버전",
   "version.yours": "현재 빌드",
   "version.source": "소스에서 빌드",

@@ -252,6 +252,7 @@ public sealed partial class DashboardServer(
         ["current"] = version.Split('+')[0],
         ["commit"] = UpdateChecker.Commit(version)?[..7],
         ["source"] = UpdateChecker.Kind(version) == UpdateChecker.BuildKind.Local,
+        ["docker"] = UpdateChecker.DockerImage, // the published image has no update script
         ["modified"] = UpdateChecker.Modified(version),
         ["state"] = status.State.ToString(),
         ["ahead"] = status.Comparison?.Ahead,   // builds from source: commits against the release

@@ -1038,7 +1038,7 @@ function renderUpdate() {
   $("update").hidden = !newer;
   if (newer) {
     const vars = { version: esc(u.latest), url: esc(u.url) };
-    $("update").innerHTML = u.source ? t("update.source", vars) : t("update.available", vars);
+    $("update").innerHTML = u.source ? t("update.source", vars) : u.docker ? t("update.docker", vars) : t("update.available", vars);
   }
 
   const verdict = { Current: ["--green", t("version.current")], Available: ["--yellow", t("version.newer")],

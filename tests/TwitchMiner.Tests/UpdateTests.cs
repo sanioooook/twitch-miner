@@ -107,4 +107,12 @@ public class UpdateTests
     [InlineData("1.2.3+abc", UpdateChecker.BuildKind.Numbered)]
     public void Build_kinds_come_from_the_version(string version, UpdateChecker.BuildKind kind) =>
         Assert.Equal(kind, UpdateChecker.Kind(version));
+
+    [Theory]
+    [InlineData(UpdateChecker.BuildKind.Numbered, false, "update script")]
+    [InlineData(UpdateChecker.BuildKind.Numbered, true, "docker compose pull")]
+    [InlineData(UpdateChecker.BuildKind.Latest, true, "docker compose pull")]
+    [InlineData(UpdateChecker.BuildKind.Local, true, "git pull")]
+    public void The_log_says_how_to_update_this_kind_of_build(UpdateChecker.BuildKind kind, bool dockerImage, string hint) =>
+        Assert.Contains(hint, UpdateChecker.HowToUpdate(kind, dockerImage));
 }

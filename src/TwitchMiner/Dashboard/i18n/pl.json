@@ -160,6 +160,7 @@
   "games.viewers": "{n} widzów teraz",
   "chart.reset": "Resetuj powiększenie",
   "update.source": "Jest nowa wersja <b>{version}</b> (<a href=\"{url}\" target=\"_blank\" rel=\"noopener\">co nowego</a>). Ta kompilacja pochodzi ze źródeł: uruchom <code>git pull</code> i skompiluj ponownie (w Dockerze: <code>docker compose up -d --build</code>).",
+  "update.docker": "Jest nowa wersja <b>{version}</b> (<a href=\"{url}\" target=\"_blank\" rel=\"noopener\">co nowego</a>). Pobierz nowy obraz: <code>docker compose pull</code>, a potem <code>docker compose up -d</code>.",
   "version.title": "Wersja",
   "version.yours": "Bieżąca kompilacja",
   "version.source": "ze źródeł",
