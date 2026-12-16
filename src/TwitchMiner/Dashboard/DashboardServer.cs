@@ -122,12 +122,10 @@ public sealed partial class DashboardServer(
                     await WriteJsonAsync(response, RemoveAccount(query["account"]));
                     return;
                 case ("GET", "/api/update"):
-                    await WriteJsonAsync(response, new JsonObject
-                    {
-                        ["current"] = UpdateChecker.CurrentVersion.Split('+')[0],
-                        ["latest"] = updates.Available?.Version,
-                        ["url"] = updates.Available?.Url,
-                    });
+                    await WriteJsonAsync(response, Update(UpdateChecker.CurrentVersion, updates.Status, options.CurrentValue.CheckUpdates));
+                    return;
+                case ("POST", "/api/update"):   // "Check for updates" button
+                    await WriteJsonAsync(response, Update(UpdateChecker.CurrentVersion, await updates.CheckAsync(ct), options.CurrentValue.CheckUpdates));
                     return;
                 case ("GET", "/api/search"):
                     await WriteJsonAsync(response, await SearchAsync(query["q"] ?? "", ct));
@@ -248,6 +246,22 @@ public sealed partial class DashboardServer(
 
     [GeneratedRegex("^[a-z]{2}\\.json$")]
     private static partial Regex TranslationName();
+
+    internal static JsonObject Update(string version, UpdateStatus status, bool automatic) => new()
+    {
+        ["current"] = version.Split('+')[0],
+        ["commit"] = UpdateChecker.Commit(version)?[..7],
+        ["source"] = UpdateChecker.Kind(version) == UpdateChecker.BuildKind.Local,
+        ["modified"] = UpdateChecker.Modified(version),
+        ["state"] = status.State.ToString(),
+        ["ahead"] = status.Comparison?.Ahead,   // builds from source: commits against the release
+        ["behind"] = status.Comparison?.Behind,
+        ["latest"] = status.Latest?.Version,
+        ["url"] = status.Latest?.Url,
+        ["checkedAt"] = status.CheckedAt?.ToUnixTimeMilliseconds(),
+        ["failed"] = status.Failed,
+        ["automatic"] = automatic,
+    };
 
     // === Accounts ===
 

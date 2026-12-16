@@ -50,8 +50,9 @@ token, history, logs) stays in that folder.
 
 ### Updating
 
-The miner checks GitHub for a newer build every 6 hours and says so in the console and on the
-dashboard (turn it off with `"checkUpdates": false`). To update, stop the miner and run the
+The miner writes its version to the log at start, and checks GitHub for a newer build then and every
+6 hours (turn it off with `"checkUpdates": false`). The dashboard shows both versions at the bottom of
+the settings, with a button to check right away. To update, stop the miner and run the
 script next to it: `update.cmd` on Windows, `./update.sh` on Linux and macOS. It downloads the
 newest build of the same kind (numbered release or `latest`) and replaces the program; your
 `config.json` and `data` folder stay as they are. Or download the archive again and unpack it over
@@ -242,6 +243,9 @@ Docker (`./run` is mounted as `/config`, the dashboard is at <http://localhost:5
 docker compose run --rm twitch-miner   # first time: shows the login link
 docker compose up -d
 ```
+
+To update a build from source, run `git pull` and build it again (Docker: `docker compose up -d --build`).
+Such builds have the version `0.0.0-local` plus the commit they were made from.
 
 Without a console (Docker), paste the login address into `data/login.txt` instead, or use the
 dashboard.

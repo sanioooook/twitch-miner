@@ -2,6 +2,10 @@
 **/obj/
 run/
 publish/
-.git/
+# Only what tells the commit (shown as the version of a build from source)
+.git/*
+!.git/HEAD
+!.git/packed-refs
+!.git/refs/
 .vs/
 .idea/

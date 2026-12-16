@@ -231,6 +231,14 @@
         </div>
         <p class="hint" data-i18n="accounts.hint"></p>
       </section>
+      <section class="panel">
+        <h2 data-i18n="version.title"></h2>
+        <div id="version"></div>
+        <div class="row" style="margin-top:8px">
+          <button id="updateCheck" data-i18n="version.check"></button>
+          <span class="hint" id="updateChecked"></span>
+        </div>
+      </section>
     </div>
   </div>
 </main>
@@ -288,14 +296,14 @@ const date = ms => new Date(ms).toLocaleString(lang, { dateStyle: "medium", time
 let account = store.get("account", "main"), tab = store.get("tab", "stats");
 let selected = store.get("login", null), days = Number(store.get("days", 7)), chart = null;
 const DAY_MS = 864e5;
-let accounts = [], cfg = null, saveTimer = null, lastStatus = null, lastSeries = null;
+let accounts = [], update = null, cfg = null, saveTimer = null, lastStatus = null, lastSeries = null;
 
 $("lang").onchange = async () => {
   lang = $("lang").value; store.set("lang", lang);
   await loadLang(lang);
   applyStatic();
   $("login").innerHTML = "";
-  renderAccounts(); if (lastStatus) renderStatus(lastStatus); if (lastSeries) renderSeries(lastSeries);
+  renderAccounts(); renderUpdate(); if (lastStatus) renderStatus(lastStatus); if (lastSeries) renderSeries(lastSeries);
   renderSettings();
 };
 
@@ -1008,13 +1016,61 @@ $("accAdd").onclick = async () => {
   } catch (e) { alert(e.message); }
 };
 
-/** "A new version is out" banner; the miner checks GitHub itself, the page only asks the miner. */
+// version & updates: the miner checks GitHub itself, the page only asks the miner
 async function loadUpdate() {
-  const u = await (await fetch("/api/update")).json();
-  $("title").title = u.current;
-  $("update").hidden = !u.latest;
-  if (u.latest) $("update").innerHTML = t("update.available", { version: esc(u.latest), url: esc(u.url) });
+  update = await (await fetch("/api/update")).json();
+  renderUpdate();
 }
+
+/** "3 commits"; version.commits lists the word forms: one|many, or one|few|many (Slavic languages). */
+function commits(n) {
+  const forms = t("version.commits").split("|"), last = forms.length - 1;
+  const form = { one: 0, few: 1, many: 2 }[new Intl.PluralRules(lang).select(n)] ?? last;
+  return `${n} ${forms[Math.min(form, last)]}`;
+}
+
+/** The "new version" banner and the version card in the settings. */
+function renderUpdate() {
+  const u = update;
+  if (!u) return;
+  const current = u.current + (u.commit ? ` · ${u.commit}` : "") + (u.modified ? ` + ${t("version.modified")}` : ""), newer = u.state === "Available";
+  $("title").title = current;
+  $("update").hidden = !newer;
+  if (newer) {
+    const vars = { version: esc(u.latest), url: esc(u.url) };
+    $("update").innerHTML = u.source ? t("update.source", vars) : t("update.available", vars);
+  }
+
+  const verdict = { Current: ["--green", t("version.current")], Available: ["--yellow", t("version.newer")],
+    Unknown: ["--muted", t("version.unknown")] }[u.state];
+  // A build from source has no number of its own: say how its commit relates to the release
+  if (verdict && u.ahead != null) verdict[1] =
+    u.ahead && u.behind ? t("version.diverged", { version: u.latest, ahead: u.ahead, behind: u.behind })
+    : u.ahead ? t("version.ahead", { version: u.latest, commits: commits(u.ahead) })
+    : u.behind ? t("version.behind", { version: u.latest, commits: commits(u.behind) })
+    : t("version.same", { version: u.latest });
+  $("version").innerHTML = `
+    <div class="row" style="padding:4px 0"><span>${esc(t("version.yours"))}</span><span class="spacer"></span>
+      ${u.source ? `<span class="hint">${esc(t("version.source"))}</span>` : ""}<b>${esc(current)}</b></div>
+    <div class="row" style="padding:4px 0"><span>${esc(t("version.latest"))}</span><span class="spacer"></span>
+      ${u.latest ? `<a href="${esc(u.url)}" target="_blank" rel="noopener" style="color:var(--accent)"><b>${esc(u.latest)}</b></a>` : "–"}</div>
+    ${verdict ? `<div style="padding:4px 0;color:var(${verdict[0]})">${esc(verdict[1])}</div>` : ""}
+    ${u.automatic ? "" : `<div class="hint">${esc(t("version.manual"))}</div>`}`;
+  $("updateChecked").textContent = u.failed ? t("version.failed") : u.checkedAt ? t("version.checked", { time: date(u.checkedAt) }) : "";
+}
+
+$("updateCheck").onclick = async () => {
+  const button = $("updateCheck");
+  button.disabled = true;
+  $("updateChecked").textContent = t("version.checking");
+  try {
+    const r = await fetch("/api/update", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    if (!r.ok) throw new Error(r.statusText);
+    update = await r.json();
+    renderUpdate();
+  } catch { $("updateChecked").textContent = t("unreachable"); }
+  button.disabled = false;
+};
 
 async function refresh() {
   try {

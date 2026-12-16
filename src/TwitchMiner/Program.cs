@@ -85,9 +85,12 @@ builder.Services.AddSingleton<TwitchMiner.Updates.UpdateChecker>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<TwitchMiner.Updates.UpdateChecker>());
 
 using var host = builder.Build();
-Console.WriteLine($"TwitchMiner {TwitchMiner.Updates.UpdateChecker.CurrentVersion.Split('+')[0]} · config {configPath}");
+Console.WriteLine($"Config: {configPath}");
 Console.WriteLine($"Detailed log: {Path.Combine(dataDir, "logs")}   (Ctrl+C to stop)");
 Console.WriteLine();
+// Through the logger, so the version is in the log file too; the update check adds the latest release
+host.Services.GetRequiredService<ILogger<TwitchMiner.Updates.UpdateChecker>>()
+    .LogInformation("🚀 TwitchMiner {Version}", TwitchMiner.Updates.UpdateChecker.Describe(TwitchMiner.Updates.UpdateChecker.CurrentVersion));
 var configLogger = host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Config");
 foreach (var (level, message) in configMessages)
     configLogger.Log(level, "{Message}", message);

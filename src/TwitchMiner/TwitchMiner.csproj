@@ -15,6 +15,19 @@
     <Version>0.0.0-local</Version>
   </PropertyGroup>
 
+  <!-- Builds from source: ".dirty" after the commit when tracked files have uncommitted changes -->
+  <Target Name="MarkUncommittedChanges" AfterTargets="AddSourceRevisionToInformationalVersion"
+          Condition="'$(Version)' == '0.0.0-local' and Exists('$(MSBuildThisFileDirectory)../../.git')">
+    <Exec Command="git status --porcelain --untracked-files=no" WorkingDirectory="$(MSBuildThisFileDirectory)"
+          ConsoleToMSBuild="true" StandardOutputImportance="low" StandardErrorImportance="low" ContinueOnError="true" IgnoreExitCode="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_UncommittedChanges" />
+      <Output TaskParameter="ExitCode" PropertyName="_GitStatusExitCode" />
+    </Exec>
+    <PropertyGroup Condition="'$(_GitStatusExitCode)' == '0' and '$(_UncommittedChanges)' != '' and $(InformationalVersion.Contains('+'))">
+      <InformationalVersion>$(InformationalVersion).dirty</InformationalVersion>
+    </PropertyGroup>
+  </Target>
+
   <ItemGroup>
     <InternalsVisibleTo Include="TwitchMiner.Tests" />
   </ItemGroup>
