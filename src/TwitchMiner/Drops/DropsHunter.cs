@@ -96,7 +96,7 @@ public sealed class DropsHunter(
                 else if (Target is not null)
                     await ReleaseTargetAsync("drops hunting is off");
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!ct.IsCancellationRequested) // a timeout is no shutdown: log it, keep going
             {
                 logger.LogError(ex, "Drops hunter error");
             }

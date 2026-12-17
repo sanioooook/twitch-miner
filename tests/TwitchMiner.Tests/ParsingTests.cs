@@ -175,4 +175,15 @@ public class ConsoleTests
         Assert.Equal(("second", "TwitchMiner.Mining.WatchLoop"), AccountTags.Split(category));
         Assert.Equal((null, "Plain.Category"), AccountTags.Split("Plain.Category"));
     }
+
+    [Fact]
+    public void A_request_timeout_is_retried_but_a_shutdown_is_not()
+    {
+        using var stopped = new CancellationTokenSource();
+        stopped.Cancel();
+        Assert.True(Twitch.GqlClient.IsTransient(new TaskCanceledException("HttpClient.Timeout"), CancellationToken.None));
+        Assert.True(Twitch.GqlClient.IsTransient(new HttpRequestException("no route"), CancellationToken.None));
+        Assert.False(Twitch.GqlClient.IsTransient(new TaskCanceledException(), stopped.Token));
+        Assert.False(Twitch.GqlClient.IsTransient(new InvalidOperationException(), CancellationToken.None));
+    }
 }

@@ -85,7 +85,7 @@ public sealed class DropsClaimer(TwitchApi api, Drops.DropsHunter hunter, ILogge
             {
                 await CheckAsync(ct);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!ct.IsCancellationRequested) // a timeout is no shutdown: log it, keep going
             {
                 logger.LogError(ex, "Drops inventory check failed");
             }

@@ -50,7 +50,7 @@ public sealed class AuthService(HttpClient http, MinerPaths paths, ILogger<AuthS
 
         if (!string.IsNullOrEmpty(state.AccessToken))
         {
-            var validated = await ValidateAsync(state.AccessToken, ct);
+            var validated = await ValidateWhenOnlineAsync(state.AccessToken, ct);
             if (validated is not null && validated.Value.ClientId != TwitchConstants.ClientId)
             {
                 logger.LogWarning("Saved token belongs to another Twitch client ({ClientId}), a new login is needed", validated.Value.ClientId);
@@ -82,6 +82,27 @@ public sealed class AuthService(HttpClient http, MinerPaths paths, ILogger<AuthS
         await SaveAsync(state, ct);
         logger.LogInformation("Logged in as {Login} ({UserId}), token saved to {Path}", state.Login, state.UserId, paths.AuthFile);
         return state;
+    }
+
+    /// <summary>Right after the PC starts the network may not be up yet: wait for it instead of giving up.</summary>
+    private async Task<(string UserId, string Login, string ClientId)?> ValidateWhenOnlineAsync(string token, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return await ValidateAsync(token, ct);
+            }
+            catch (Exception ex) when (GqlClient.IsTransient(ex, ct))
+            {
+                var wait = TimeSpan.FromSeconds(Math.Min(10 * attempt, 60));
+                if (attempt == 1)
+                    logger.LogWarning("Can't reach Twitch ({Message}), waiting for the network", GqlClient.Describe(ex));
+                else
+                    logger.LogDebug("Twitch still unreachable ({Message}), next try in {Wait}", GqlClient.Describe(ex), wait);
+                await Task.Delay(wait, ct);
+            }
+        }
     }
 
     private async Task<(string UserId, string Login, string ClientId)?> ValidateAsync(string token, CancellationToken ct)

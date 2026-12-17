@@ -101,18 +101,26 @@ public sealed partial class GqlClient(HttpClient http, AuthService auth, ILogger
                 }
                 return JsonNode.Parse(text);
             }
-            catch (HttpRequestException ex) when (attempt < 3)
+            catch (Exception ex) when (IsTransient(ex, ct) && attempt < 3)
             {
-                logger.LogWarning("GQL request failed ({Message}), retrying", ex.Message);
+                logger.LogWarning("GQL request failed ({Message}), retrying", Describe(ex));
                 await Task.Delay(TimeSpan.FromSeconds(3 * attempt), ct);
             }
-            catch (HttpRequestException ex)
+            catch (Exception ex) when (IsTransient(ex, ct))
             {
-                logger.LogError("GQL request failed: {Message}", ex.Message);
+                logger.LogError("GQL request failed: {Message}", Describe(ex));
                 return null;
             }
         }
     }
+
+    /// <summary>A network error or HttpClient's timeout. The timeout is a TaskCanceledException too, but our token
+    /// isn't cancelled then: treating it as a shutdown once stopped the whole miner silently.</summary>
+    internal static bool IsTransient(Exception ex, CancellationToken ct) =>
+        ex is HttpRequestException || ex is TaskCanceledException && !ct.IsCancellationRequested;
+
+    /// <summary>"The operation was canceled" says nothing: name the timeout.</summary>
+    internal static string Describe(Exception ex) => ex is TaskCanceledException ? "no answer in time" : ex.Message;
 
     internal static string Truncate(object? value, int max = 500)
     {

@@ -27,7 +27,7 @@ public sealed class PubSubHandler(
             {
                 await HandleAsync(message, ct);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!ct.IsCancellationRequested) // a timeout is no shutdown: log it, keep going
             {
                 logger.LogError(ex, "Failed to handle {Topic} {Type}: {Message}", message.TopicName, message.Type,
                     GqlClient.Truncate(message.Message));

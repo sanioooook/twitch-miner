@@ -12,6 +12,8 @@ public sealed class ChannelManager(
     PubSubPool pubSub,
     ILogger<ChannelManager> logger)
 {
+    private readonly HashSet<string> _reportedMissing = [];
+
     public async Task<Channel?> AddAsync(string login, ChannelSettings settings, int order, ChannelSource source, CancellationToken ct)
     {
         login = login.Trim().ToLowerInvariant();
@@ -31,7 +33,14 @@ public sealed class ChannelManager(
         }
         if (id is null)
         {
-            logger.LogWarning("Channel {Login} does not exist", login);
+            // Retried every few minutes (it may have been a network problem): say it once
+            lock (_reportedMissing)
+            {
+                if (_reportedMissing.Add(login))
+                    logger.LogWarning("Channel {Login} does not exist or Twitch didn't answer, will try again", login);
+                else
+                    logger.LogDebug("Channel {Login} still not found", login);
+            }
             return null;
         }
 

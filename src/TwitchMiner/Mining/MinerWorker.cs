@@ -27,6 +27,9 @@ public sealed class MinerWorker(
 {
     private static readonly TimeSpan PointsRefreshInterval = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan FollowsRefreshInterval = TimeSpan.FromHours(1);
+    private static readonly TimeSpan MissingRetryInterval = TimeSpan.FromMinutes(5);
+    private volatile bool _incomplete;
+    private DateTimeOffset _incompleteSince;
 
     private readonly SemaphoreSlim _syncLock = new(1, 1);
     private readonly Lock _reloadLock = new();
@@ -43,6 +46,11 @@ public sealed class MinerWorker(
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
         }
+        catch (Exception ex)
+        {
+            // Never quietly: the dashboard keeps running, so a dead miner would look alive
+            logger.LogCritical(ex, "Mining stopped after an error, restart the miner");
+        }
         finally
         {
             await pubSub.DisposeAsync();
@@ -58,7 +66,8 @@ public sealed class MinerWorker(
         pubSub.Listen(new Topic("predictions-user-v1", user.UserId, true));
 
         var handlerTask = pubSubHandler.RunAsync(ct);
-        await SyncChannelsAsync(ct);
+        // Right after the PC starts the network may not be up yet: missing channels are retried later
+        await SyncChannelsSafeAsync(ct);
 
         foreach (var channel in registry.All.Where(c => c.Source != ChannelSource.Drops))
             analytics.RecordPoints(channel, "Start");
@@ -119,7 +128,8 @@ public sealed class MinerWorker(
                     await Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(300, 800)), ct);
                 }
             }
-            if (options.CurrentValue.Followers && now - _followsAt > FollowsRefreshInterval)
+            if (options.CurrentValue.Followers && now - _followsAt > FollowsRefreshInterval
+                || _incomplete && now - _incompleteSince > MissingRetryInterval)
                 await SyncChannelsSafeAsync(ct);
         }
     }
@@ -130,10 +140,18 @@ public sealed class MinerWorker(
         {
             await SyncChannelsAsync(ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            logger.LogError(ex, "Channel sync failed");
+            logger.LogError(ex, "Channel sync failed, will try again in a few minutes");
+            MarkIncomplete(true);
         }
+    }
+
+    private void MarkIncomplete(bool incomplete)
+    {
+        if (incomplete)
+            _incompleteSince = DateTimeOffset.UtcNow;
+        _incomplete = incomplete;
     }
 
     /// <summary>Makes the mined set match config (+ followers): adds new channels, drops removed ones.</summary>
@@ -189,6 +207,7 @@ public sealed class MinerWorker(
                 await channels.AddAsync(login, settings, i, source, ct);
                 await Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(300, 700)), ct);
             }
+            MarkIncomplete(desired.Any(d => registry.GetByLogin(d.Login) is null));
         }
         finally
         {

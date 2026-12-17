@@ -38,7 +38,7 @@ public sealed class WatchLoop(
             {
                 await TickAsync(ct);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!ct.IsCancellationRequested) // a timeout is no shutdown: log it, keep going
             {
                 logger.LogError(ex, "Watch loop error");
             }

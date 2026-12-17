@@ -30,7 +30,8 @@ public sealed partial class DashboardServer(
     ILogger<DashboardServer> logger) : BackgroundService
 {
     private const string WebClientId = "kimne78kx3ncx6brgo4mv6wki5h1ko";
-    private static readonly DateTimeOffset StartedAt = DateTimeOffset.UtcNow;
+    // From the process start: a static initializer here ran only on the first dashboard request
+    private static readonly DateTimeOffset StartedAt = new(System.Diagnostics.Process.GetCurrentProcess().StartTime.ToUniversalTime());
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(10) };
     private string _host = "localhost";
     private int _port;
