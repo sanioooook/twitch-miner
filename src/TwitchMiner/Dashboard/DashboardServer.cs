@@ -29,7 +29,6 @@ public sealed partial class DashboardServer(
     UpdateChecker updates,
     ILogger<DashboardServer> logger) : BackgroundService
 {
-    private const string WebClientId = "kimne78kx3ncx6brgo4mv6wki5h1ko";
     // From the process start: a static initializer here ran only on the first dashboard request
     private static readonly DateTimeOffset StartedAt = new(System.Diagnostics.Process.GetCurrentProcess().StartTime.ToUniversalTime());
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(10) };
@@ -448,7 +447,8 @@ public sealed partial class DashboardServer(
         {
             Content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json"),
         };
-        request.Headers.TryAddWithoutValidation("Client-Id", WebClientId);
+        // As the Android app, like the miner: since 2026-12-18 Twitch wants an integrity token for the web client's search
+        request.Headers.TryAddWithoutValidation("Client-Id", TwitchConstants.ClientId);
         return request;
     }
 
