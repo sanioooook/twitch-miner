@@ -128,28 +128,38 @@ public class ChatTests
 public class ConsoleTests
 {
     [Fact]
-    public void Long_lines_are_cut_to_the_window_with_an_ellipsis()
+    public void Long_lines_wrap_at_spaces_and_lose_nothing()
     {
-        var text = new string('a', 200);
-        var cut = PrettyConsoleLoggerProvider.FitToWidth(text, prefixWidth: 20, width: 100);
-        Assert.EndsWith("…", cut);
-        Assert.True(PrettyConsoleLoggerProvider.DisplayWidth(cut) <= 100 - 20);
+        var text = "A new version is out: v0.1.5-beta (https://github.com/sanioooook/twitch-miner/releases/tag/v0.1.5-beta). "
+                   + "This build is from source: get the new code (git pull) and build it again";
+        var pieces = PrettyConsoleLoggerProvider.Wrap(text, 60);
+        Assert.True(pieces.Count > 2);
+        Assert.All(pieces, p => Assert.True(PrettyConsoleLoggerProvider.DisplayWidth(p) <= 60, p));
+        Assert.Equal(text.Replace(" ", ""), string.Concat(pieces).Replace(" ", ""));
+        Assert.StartsWith("A new version is out: v0.1.5-beta", pieces[0]);
+    }
+
+    [Fact]
+    public void A_word_longer_than_the_line_is_split()
+    {
+        var pieces = PrettyConsoleLoggerProvider.Wrap(new string('a', 130), 50);
+        Assert.Equal([50, 50, 30], pieces.Select(p => p.Length));
     }
 
     [Theory]
     [InlineData(0)]    // redirected output: no limit
-    [InlineData(30)]   // too narrow to cut sensibly
+    [InlineData(15)]   // too narrow to wrap sensibly
     [InlineData(500)]  // fits
-    public void Lines_are_left_alone_when_there_is_no_need_to_cut(int width) =>
-        Assert.Equal(new string('a', 200), PrettyConsoleLoggerProvider.FitToWidth(new string('a', 200), 20, width));
+    public void Lines_are_left_alone_when_there_is_no_need_to_wrap(int room) =>
+        Assert.Equal([new string('a', 200)], PrettyConsoleLoggerProvider.Wrap(new string('a', 200), room));
 
     [Fact]
     public void Wide_characters_take_two_columns()
     {
         Assert.Equal(4, PrettyConsoleLoggerProvider.DisplayWidth("原神"));
         Assert.Equal(4, PrettyConsoleLoggerProvider.DisplayWidth("abcd"));
-        var cut = PrettyConsoleLoggerProvider.FitToWidth(new string('原', 100), 0, 41);
-        Assert.True(PrettyConsoleLoggerProvider.DisplayWidth(cut) <= 40);
+        Assert.All(PrettyConsoleLoggerProvider.Wrap(new string('原', 100), 41),
+            p => Assert.True(PrettyConsoleLoggerProvider.DisplayWidth(p) <= 41));
     }
 
     [Theory]

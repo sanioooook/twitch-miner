@@ -11,7 +11,7 @@ namespace TwitchMiner.Logging;
 ///   decided by the emoji the message starts with;</item>
 /// <item>emoji can be turned off with <c>"console": { "emoji": false }</c> in the config (read live, so a
 ///   config save applies at once): without them the columns line up exactly;</item>
-/// <item>lines are cut to the window width instead of wrapping;</item>
+/// <item>long lines wrap at a space and go on under the start of the text, so the columns stay clean;</item>
 /// <item>exceptions show only their message.</item>
 /// </list>
 /// The file log (<see cref="FileLoggerProvider"/>) keeps everything: emoji, Debug, categories, stack traces.
@@ -154,9 +154,17 @@ public sealed partial class PrettyConsoleLoggerProvider(Func<bool> showEmoji) : 
                 var clean = EmojiRegex().Replace(lines[i], " "); // a space, so "ZERO🟥HOY" doesn't glue
                 lines[i] = i == 0 ? SpacesRegex().Replace(clean, " ").Trim() : clean.TrimEnd();
             }
-        if (lines.Length == 1)
-            lines[0] = FitToWindow(label + lines[0], prefixWidth)[label.Length..];
-        message = string.Join("\n" + new string(' ', prefixWidth), lines);
+        var width = WindowWidth();
+        var rows = new List<string>();
+        for (var i = 0; i < lines.Length; i++)
+        {
+            // The first line goes on after "WARN  "; later ones (the login link) keep their own indentation
+            var indent = i == 0 ? label.Length : lines[i].Length - lines[i].TrimStart(' ').Length;
+            var pieces = Wrap(lines[i][(i == 0 ? 0 : indent)..], width == 0 ? 0 : width - prefixWidth - 1 - indent);
+            for (var p = 0; p < pieces.Count; p++)
+                rows.Add(i == 0 && p == 0 ? pieces[p] : new string(' ', indent) + pieces[p]);
+        }
+        message = string.Join("\n" + new string(' ', prefixWidth), rows);
 
         var time = DateTime.Now.ToString("HH:mm:ss");
         var line = _colors
@@ -167,29 +175,33 @@ public sealed partial class PrettyConsoleLoggerProvider(Func<bool> showEmoji) : 
             Console.Out.WriteLine(line);
     }
 
-    /// <summary>Cuts a line to the console width so long stream titles don't wrap.</summary>
-    private static string FitToWindow(string text, int prefixWidth)
+    /// <summary>The console width, or 0 (no limit) when the output goes to a file or pipe.</summary>
+    private static int WindowWidth()
     {
-        int width;
-        try { width = Console.IsOutputRedirected ? 0 : Console.WindowWidth; }
-        catch (IOException) { width = 0; }
-        return FitToWidth(text, prefixWidth, width);
+        try { return Console.IsOutputRedirected ? 0 : Console.WindowWidth; }
+        catch (IOException) { return 0; }
     }
 
-    /// <summary>Cuts <paramref name="text"/> with "…" so it fits after the prefix; width 0 = no limit.</summary>
-    internal static string FitToWidth(string text, int prefixWidth, int width)
+    /// <summary>Splits <paramref name="text"/> into pieces of at most <paramref name="room"/> columns, at spaces
+    /// where it can (a long link is split where it must). Below 20 columns it isn't worth it: no split.</summary>
+    internal static List<string> Wrap(string text, int room)
     {
-        var room = width - prefixWidth - 1;
-        if (room < 20 || DisplayWidth(text) <= room)
-            return text;
-        var used = 0;
-        for (var i = 0; i < text.Length; i++)
+        var pieces = new List<string>();
+        var rest = text;
+        while (room >= 20 && DisplayWidth(rest) > room)
         {
-            used += CharWidth(text[i]);
-            if (used > room - 1)
-                return text[..i] + "…";
+            var fit = 0;
+            for (var used = 0; fit < rest.Length && used + CharWidth(rest[fit]) <= room; fit++)
+                used += CharWidth(rest[fit]);
+            if (fit > 0 && char.IsHighSurrogate(rest[fit - 1]))
+                fit--; // don't split an emoji
+            var space = rest.LastIndexOf(' ', fit);
+            var cut = space > room / 3 ? space : fit;
+            pieces.Add(rest[..cut].TrimEnd());
+            rest = rest[cut..].TrimStart();
         }
-        return text;
+        pieces.Add(rest);
+        return pieces;
     }
 
     internal static int DisplayWidth(string text) => text.Sum(CharWidth);
