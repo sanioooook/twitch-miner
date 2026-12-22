@@ -155,4 +155,19 @@ public class PredictionTests
         var settings = new BetSettings { DelayMode = mode, Delay = delay }.MergeOver(new BetSettings());
         Assert.Equal(expected, PredictionService.BetDelaySeconds(window, settings), 3);
     }
+
+    [Theory]
+    [InlineData(1, 99)] // opened a second ago
+    [InlineData(0, 100)]
+    [InlineData(-6.6, 100)] // the computer's clock is 6.6 s slow
+    [InlineData(130, -30)] // too late to bet
+    public void A_slow_clock_does_not_delay_the_bet(double secondsSinceCreated, double expected)
+    {
+        var createdAt = new DateTimeOffset(2026, 12, 23, 0, 0, 0, TimeSpan.Zero);
+        var settings = new BetSettings { DelayMode = BetDelayMode.FromEnd, Delay = 20 };
+
+        var wait = PredictionService.BetWait(createdAt, createdAt.AddSeconds(secondsSinceCreated), 120, settings);
+
+        Assert.Equal(expected, wait.TotalSeconds, 3);
+    }
 }

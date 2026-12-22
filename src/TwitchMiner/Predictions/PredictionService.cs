@@ -89,7 +89,7 @@ public sealed class PredictionService(
 
         var window = ev["prediction_window_seconds"]?.GetValue<double>() ?? 0;
         var createdAt = DateTimeOffset.TryParse(ev["created_at"]?.GetValue<string>(), out var c) ? c : DateTimeOffset.UtcNow;
-        var wait = createdAt.AddSeconds(BetDelaySeconds(window, settings)) - DateTimeOffset.UtcNow;
+        var wait = BetWait(createdAt, DateTimeOffset.UtcNow, window, settings);
         if (wait <= TimeSpan.Zero)
             return;
 
@@ -219,6 +219,15 @@ public sealed class PredictionService(
             BetDelayMode.Percentage => window * delay,
             _ => Math.Max(window - delay, 0),
         };
+    }
+
+    /// <summary>How long to wait before betting. Never longer than the delay itself: if the computer's clock is slow,
+    /// the prediction seems to open in the future and the bet would come too late.</summary>
+    internal static TimeSpan BetWait(DateTimeOffset createdAt, DateTimeOffset now, double window, BetSettings settings)
+    {
+        var delay = TimeSpan.FromSeconds(BetDelaySeconds(window, settings));
+        var wait = createdAt + delay - now;
+        return wait < delay ? wait : delay;
     }
 
     /// <summary>Percentage of the balance, capped by MaxPoints; in stealth mode kept under the biggest bettor
