@@ -12,6 +12,8 @@ using TwitchMiner.Analytics;
 using TwitchMiner.Config;
 using TwitchMiner.Drops;
 using TwitchMiner.Mining;
+using TwitchMiner.Notifications;
+using TwitchMiner.Predictions;
 using TwitchMiner.Twitch;
 using TwitchMiner.Updates;
 
@@ -27,6 +29,7 @@ public sealed partial class DashboardServer(
     AccountsSupervisor accounts,
     MinerPaths mainPaths,
     UpdateChecker updates,
+    Notifier notifier,
     ILogger<DashboardServer> logger) : BackgroundService
 {
     // From the process start: a static initializer here ran only on the first dashboard request
@@ -127,6 +130,16 @@ public sealed partial class DashboardServer(
                 case ("POST", "/api/update"):   // "Check for updates" button
                     await WriteJsonAsync(response, Update(UpdateChecker.CurrentVersion, await updates.CheckAsync(ct), options.CurrentValue.CheckUpdates));
                     return;
+                // One setup for all accounts, in the main config
+                case ("GET", "/api/notifications"):
+                    await WriteJsonAsync(response, NotificationSettings.ForPage(options.CurrentValue.Notifications));
+                    return;
+                case ("PUT", "/api/notifications"):
+                    await WriteJsonAsync(response, SaveNotifications(await ReadJsonAsync(request, ct)));
+                    return;
+                case ("POST", "/api/notifications/test"):
+                    await WriteJsonAsync(response, await TestNotificationAsync(query["target"], await ReadJsonAsync(request, ct), ct));
+                    return;
                 case ("GET", "/api/search"):
                     await WriteJsonAsync(response, await SearchAsync(query["q"] ?? "", ct));
                     return;
@@ -149,6 +162,10 @@ public sealed partial class DashboardServer(
                 case ("GET", "/api/series"):
                     var days = double.TryParse(query["days"], CultureInfo.InvariantCulture, out var d) ? d : 7;
                     await WriteJsonAsync(response, Series(account, query["login"] ?? "", days));
+                    return;
+                case ("GET", "/api/bets"):
+                    var betDays = double.TryParse(query["days"], CultureInfo.InvariantCulture, out var bd) ? bd : 30;
+                    await WriteJsonAsync(response, Bets(account, betDays));
                     return;
                 case ("GET", "/api/config"):
                     await WriteJsonAsync(response, ReadConfig(account));
@@ -388,6 +405,43 @@ public sealed partial class DashboardServer(
             }
     }
 
+    // === Notifications ===
+
+    private JsonObject SaveNotifications(JsonNode? body)
+    {
+        if (body is not JsonObject page)
+            throw new InvalidDataException("Expected a JSON object");
+        var saved = NotificationSettings.FromPage(page, options.CurrentValue.Notifications);
+        ConfigStore.Update(mainPaths.ConfigFile, root => root["notifications"] = NotificationSettings.ForFile(saved));
+        logger.LogInformation("Notification settings saved from the dashboard");
+        return new JsonObject { ["ok"] = true };
+    }
+
+    /// <summary>Sends a test with what is in the form now, saved or not. Telegram without a chat: looks up who wrote
+    /// to the bot last and returns that chat for the form.</summary>
+    private async Task<JsonObject> TestNotificationAsync(string? name, JsonNode? body, CancellationToken ct)
+    {
+        if (!Enum.TryParse<NotificationTarget>(name, ignoreCase: true, out var target) || !Enum.IsDefined(target) || body is not JsonObject page)
+            throw new InvalidDataException("Expected a target and a JSON object");
+        var form = NotificationSettings.FromPage(page, options.CurrentValue.Notifications);
+        var result = new JsonObject();
+        if (target == NotificationTarget.Telegram && form.Telegram.ChatId.Length == 0)
+        {
+            var (id, chat, error) = await notifier.Sender.FindTelegramChatAsync(form, ct);
+            if (id is null)
+                return new JsonObject { ["ok"] = false, ["error"] = error, ["noChat"] = error is null };
+            form.Telegram.ChatId = id;
+            result["chatId"] = id;
+            result["chatName"] = chat;
+        }
+        var test = new Notification(NotificationEvent.UpdateAvailable, "test", null, null,
+            Notifier.Text(form.Language, "n.test", []), "", [], DateTimeOffset.UtcNow);
+        var sent = await notifier.Sender.SendAsync(form, target, test, ct);
+        result["ok"] = sent.Error is null;
+        result["error"] = sent.Error;
+        return result;
+    }
+
     private static string Label(AccountRuntime account) => account.Auth.IsLoggedIn ? account.Auth.State.Login : account.Key;
 
     // === Search ===
@@ -575,6 +629,47 @@ public sealed partial class DashboardServer(
             ["campaigns"] = campaigns,
         };
     }
+
+    /// <summary>Bet results of an account: in total, per channel and per strategy, plus what the limits say right now.</summary>
+    private static JsonObject Bets(AccountRuntime account, double days)
+    {
+        var analytics = account.Services.GetRequiredService<AnalyticsStore>();
+        var registry = account.Services.GetRequiredService<ChannelRegistry>();
+        var now = DateTimeOffset.Now;
+        var since = days <= 0 ? 0 : now.AddDays(-days).ToUnixTimeMilliseconds();
+        var all = new List<BetRecord>();
+        var channels = new List<(BetTotals Totals, JsonObject Row)>();
+        foreach (var login in analytics.KnownLogins())
+        {
+            var history = analytics.ReadBets(login);
+            var bets = history.Where(b => b.Time >= since).ToList();
+            all.AddRange(bets);
+            var totals = BetHistory.Totals(bets);
+            var row = BetRow(totals);
+            row["login"] = login;
+            var settings = registry.GetByLogin(login)?.Settings;
+            var limits = settings is { MakePredictions: true, Bet: { } bet }
+                ? BetHistory.Limits(history, new Dictionary<string, int>(), bet, now) : null;
+            row["pausedUntil"] = limits?.PausedUntil?.ToUnixTimeMilliseconds();
+            row["limitUsed"] = limits?.Allowance < PredictionService.MinimumBet;
+            if (totals.Won + totals.Lost + totals.Refunded > 0 || limits?.PausedUntil is not null)
+                channels.Add((totals, row));
+        }
+        var result = BetRow(BetHistory.Totals(all));
+        result["channels"] = new JsonArray(channels.OrderByDescending(c => c.Totals.Net).Select(c => (JsonNode?)c.Row).ToArray());
+        result["strategies"] = new JsonArray(all.Where(b => b.Type != "PREDICTION_MADE").GroupBy(b => b.Strategy)
+            .Select(g => (g.Key, Totals: BetHistory.Totals(g)))
+            .OrderBy(g => g.Key is null).ThenByDescending(g => g.Totals.Net)
+            .Select(g =>
+            {
+                var row = BetRow(g.Totals);
+                row["strategy"] = g.Key; // null: bets from before the strategy was recorded
+                return (JsonNode?)row;
+            }).ToArray());
+        return result;
+    }
+
+    private static JsonObject BetRow(BetTotals t) => new() { ["won"] = t.Won, ["lost"] = t.Lost, ["refunded"] = t.Refunded, ["net"] = t.Net };
 
     private static JsonObject Series(AccountRuntime account, string login, double days)
     {

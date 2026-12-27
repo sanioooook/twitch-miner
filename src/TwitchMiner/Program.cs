@@ -77,6 +77,8 @@ builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSe
 builder.Services.AddSingleton(new MinerPaths(dataDir, configPath));
 
 // Every account (main config + "accounts") gets its own services inside the supervisor
+builder.Services.AddSingleton<TwitchMiner.Notifications.Notifier>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<TwitchMiner.Notifications.Notifier>());
 builder.Services.AddSingleton<TwitchMiner.Accounts.AccountsSupervisor>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<TwitchMiner.Accounts.AccountsSupervisor>());
 builder.Services.AddSingleton<TwitchMiner.Dashboard.DashboardServer>();

@@ -4,6 +4,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using TwitchMiner.Config;
+using TwitchMiner.Notifications;
 
 namespace TwitchMiner.Updates;
 
@@ -41,7 +42,7 @@ public sealed record UpdateStatus(UpdateState State, UpdateInfo? Latest = null, 
 /// from source ask GitHub whether their commit already contains the newest numbered release.
 /// Only reads the public GitHub API; nothing about the user is sent.
 /// </summary>
-public sealed class UpdateChecker(IOptionsMonitor<MinerOptions> options, ILogger<UpdateChecker> logger) : BackgroundService
+public sealed class UpdateChecker(IOptionsMonitor<MinerOptions> options, Notifier notifier, ILogger<UpdateChecker> logger) : BackgroundService
 {
     public const string Repository = "sanioooook/twitch-miner";
     private const string ReleasesUrl = $"https://github.com/{Repository}/releases";
@@ -122,6 +123,7 @@ public sealed class UpdateChecker(IOptionsMonitor<MinerOptions> options, ILogger
                 _announced = latest.Version;
                 logger.LogWarning("⬆️ A new version is out: {Version} ({Url}). {HowTo}", latest.Version, latest.Url,
                     HowToUpdate(kind, DockerImage));
+                notifier.Send(NotificationEvent.UpdateAvailable, null, null, "n.updateAvailable", [("version", latest.Version)], latest.Url);
             }
             return Status;
         }

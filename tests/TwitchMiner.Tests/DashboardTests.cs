@@ -215,6 +215,8 @@ public partial class TranslationTests
             yield return "s." + s;
             yield return "pick." + s;
         }
+        foreach (var e in arrays["NOTIFY_EVENTS"])
+            yield return "e." + e;
         foreach (var c in Enum.GetNames<ChatPresence>())
             yield return "chat." + c;
         foreach (var d in Enum.GetNames<BetDelayMode>())
@@ -246,5 +248,7 @@ public partial class TranslationTests
             m => Regex.Matches(m.Groups[2].Value, "\"(\\w+)\"").Select(x => x.Groups[1].Value).ToHashSet());
         Assert.True(arrays["PRIORITIES"].SetEquals(Enum.GetNames<Priority>()));
         Assert.True(arrays["STRATEGIES"].SetEquals(Enum.GetNames<BetStrategy>()));
+        Assert.True(arrays["NOTIFY_EVENTS"].SetEquals(
+            Enum.GetNames<Notifications.NotificationEvent>().Select(System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName)));
     }
 }

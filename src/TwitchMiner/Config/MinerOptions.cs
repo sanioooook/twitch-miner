@@ -34,6 +34,55 @@ public sealed class MinerOptions
 
     /// <summary>Look for a newer release on GitHub every 6 hours and say so in the console and on the dashboard.</summary>
     public bool CheckUpdates { get; set; } = true;
+
+    /// <summary>Messages to Telegram, Discord or a webhook. Only read from the main config.json; covers every account.</summary>
+    public NotificationOptions Notifications { get; set; } = new();
+}
+
+public sealed class NotificationOptions
+{
+    /// <summary>Language of the messages: a dashboard language code (en, uk, ru, de...).</summary>
+    public string Language { get; set; } = "en";
+    public NotificationEvents Events { get; set; } = new();
+    public TelegramOptions Telegram { get; set; } = new();
+    public DiscordOptions Discord { get; set; } = new();
+    public WebhookOptions Webhook { get; set; } = new();
+}
+
+/// <summary>What to send a message about.</summary>
+public sealed class NotificationEvents
+{
+    public bool DropClaimed { get; set; } = true;
+    /// <summary>A bet was won, lost or refunded.</summary>
+    public bool BetResult { get; set; } = true;
+    public bool BetPlaced { get; set; }
+    /// <summary>Betting stopped by <see cref="BetSettings.DailyLossLimit"/> or <see cref="BetSettings.PauseAfterLosses"/>.</summary>
+    public bool BetLimit { get; set; } = true;
+    public bool StreamOnline { get; set; }
+    /// <summary>Someone wrote your name in a chat the miner sits in.</summary>
+    public bool ChatMention { get; set; }
+    public bool LoginNeeded { get; set; } = true;
+    public bool UpdateAvailable { get; set; } = true;
+}
+
+public sealed class TelegramOptions
+{
+    /// <summary>Token of your own bot, from @BotFather. Telegram is off while the token or the chat is empty.</summary>
+    public string Token { get; set; } = "";
+    /// <summary>Your chat with the bot (a number), or a group or @channel the bot may write to.</summary>
+    public string ChatId { get; set; } = "";
+}
+
+public sealed class DiscordOptions
+{
+    /// <summary>Webhook URL of a Discord channel (channel settings, Integrations, Webhooks).</summary>
+    public string WebhookUrl { get; set; } = "";
+}
+
+public sealed class WebhookOptions
+{
+    /// <summary>Any URL that takes a POST with JSON, e.g. a Home Assistant webhook.</summary>
+    public string Url { get; set; } = "";
 }
 
 public sealed class AccountOptions
@@ -125,6 +174,12 @@ public sealed class BetSettings
     public BetDelayMode? DelayMode { get; set; }
     /// <summary>Skip the bet unless this holds, e.g. { "by": "PercentageUsers", "where": "Gte", "value": 20 }.</summary>
     public BetFilter? Filter { get; set; }
+    /// <summary>The most points a day (local time) may cost on this channel, open bets included; the last bet is
+    /// made smaller to fit. 0 = no limit.</summary>
+    public int? DailyLossLimit { get; set; }
+    /// <summary>After this many lost bets in a row, stop betting on the channel for <see cref="PauseHours"/>. 0 = never.</summary>
+    public int? PauseAfterLosses { get; set; }
+    public int? PauseHours { get; set; }
 
     public BetSettings MergeOver(BetSettings defaults) => new()
     {
@@ -137,6 +192,9 @@ public sealed class BetSettings
         Delay = Delay ?? defaults.Delay ?? 6,
         DelayMode = DelayMode ?? defaults.DelayMode ?? BetDelayMode.FromEnd,
         Filter = Filter ?? defaults.Filter,
+        DailyLossLimit = DailyLossLimit ?? defaults.DailyLossLimit ?? 0,
+        PauseAfterLosses = PauseAfterLosses ?? defaults.PauseAfterLosses ?? 0,
+        PauseHours = PauseHours ?? defaults.PauseHours ?? 12,
     };
 }
 

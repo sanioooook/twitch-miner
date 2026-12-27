@@ -109,7 +109,7 @@ public static class ConfigSchema
 {
     private static readonly string[] Bet =
         ["strategy", "percentage", "percentageGap", "maxPoints", "minimumPoints", "stealthMode", "delay", "delayMode",
-         "filter.by", "filter.where", "filter.value"];
+         "filter.by", "filter.where", "filter.value", "dailyLossLimit", "pauseAfterLosses", "pauseHours"];
 
     private static readonly string[] Settings =
     [
@@ -126,6 +126,12 @@ public static class ConfigSchema
         "drops.games", "drops.requireLinkedAccount", "drops.directoryLimit",
         "dashboard.enabled", "dashboard.host", "dashboard.port",
         "accounts[].name", "accounts[].config", "accounts[].enabled",
+        "notifications.language",
+        "notifications.events.dropClaimed", "notifications.events.betResult", "notifications.events.betPlaced",
+        "notifications.events.betLimit", "notifications.events.streamOnline", "notifications.events.chatMention",
+        "notifications.events.loginNeeded", "notifications.events.updateAvailable",
+        "notifications.telegram.token", "notifications.telegram.chatId",
+        "notifications.discord.webhookUrl", "notifications.webhook.url",
     ];
 
     /// <summary>Sections whose content isn't checked (the .NET logging section has free-form category names).</summary>

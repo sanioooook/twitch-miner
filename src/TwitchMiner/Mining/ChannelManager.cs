@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using TwitchMiner.Config;
+using TwitchMiner.Notifications;
 using TwitchMiner.PubSub;
 using TwitchMiner.Twitch;
 
@@ -10,8 +11,11 @@ public sealed class ChannelManager(
     ChannelRegistry registry,
     TwitchApi api,
     PubSubPool pubSub,
+    AccountNotifier notifier,
     ILogger<ChannelManager> logger)
 {
+    /// <summary>A stream back within this time is the same one after a hiccup: no second message.</summary>
+    private static readonly TimeSpan Hiccup = TimeSpan.FromMinutes(15);
     private readonly HashSet<string> _reportedMissing = [];
 
     public async Task<Channel?> AddAsync(string login, ChannelSettings settings, int order, ChannelSource source, CancellationToken ct)
@@ -49,7 +53,7 @@ public sealed class ChannelManager(
             return registry.GetById(id);
 
         await RefreshPointsAsync(channel, ct);
-        await RefreshStreamAsync(channel, ct);
+        await RefreshStreamAsync(channel, ct, announce: false); // live already when the miner started: no news
         Subscribe(channel);
         // Green/red in the console like the Python miner (the color comes from the leading emoji)
         if (channel.IsOnline)
@@ -102,7 +106,7 @@ public sealed class ChannelManager(
     }
 
     /// <summary>Asks the API whether the channel is live and what it streams.</summary>
-    public async Task RefreshStreamAsync(Channel channel, CancellationToken ct)
+    public async Task RefreshStreamAsync(Channel channel, CancellationToken ct, bool announce = true)
     {
         var (stream, failed) = await api.GetStreamAsync(channel.Login, ct);
         if (failed)
@@ -126,8 +130,14 @@ public sealed class ChannelManager(
             channel.CampaignIds = [];
 
         if (channel.SetOnline())
+        {
             logger.LogInformation("🥳 {Channel} is live: {Game} | {Title}{Drops}", channel, stream.Game?.DisplayName, stream.Title,
                 channel.CampaignIds.Count > 0 ? " [drops]" : "");
+            // Channels borrowed for drops aren't the user's: their streams are no news either
+            if (announce && channel.Source != ChannelSource.Drops && DateTimeOffset.UtcNow - channel.OfflineAt > Hiccup)
+                notifier.Send(NotificationEvent.StreamOnline, channel.Login, "n.streamOnline", [("channel", channel.Login)],
+                    string.Join(" | ", new[] { stream.Game?.DisplayName, stream.Title }.Where(s => !string.IsNullOrWhiteSpace(s))));
+        }
         else if (gameChanged)
             logger.LogInformation("{Channel} switched to {Game}{Drops}", channel, stream.Game?.DisplayName,
                 channel.CampaignIds.Count > 0 ? " [drops]" : "");

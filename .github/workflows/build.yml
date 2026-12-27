@@ -158,14 +158,21 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@v7
+
       - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
 
+      # docs/releases/v1.2.3.md (also used for v1.2.3-beta) goes above the generated list of changes
       - name: Release for a version tag
         if: startsWith(github.ref, 'refs/tags/v')
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes
+        run: |
+          notes="docs/releases/${GITHUB_REF_NAME%-beta}.md"
+          args=()
+          [[ -f "$notes" ]] && args=(--notes-file "$notes")
+          gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" "${args[@]}" --generate-notes
 
       - name: Update the "latest" pre-release
         if: github.ref == 'refs/heads/master'

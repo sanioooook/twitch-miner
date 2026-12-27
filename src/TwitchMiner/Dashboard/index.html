@@ -77,6 +77,7 @@
   .right { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
   .empty { color: var(--muted); padding: 8px 4px; }
   .grid2 { display: grid; gap: 16px; align-content: start; }
+  .grid2 > .panel { margin-top: 0; }
   .banner { background: var(--panel); border: 1px solid var(--yellow); border-radius: 10px; padding: 12px; margin-bottom: 16px; }
   .banner a { color: var(--accent); word-break: break-all; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -140,8 +141,21 @@
   .pr.dragging { z-index: 10; box-shadow: 0 12px 32px rgba(0,0,0,.35); outline: 1px solid var(--accent); }
   .pr .handle { padding: 0; }
   .prio .sep { margin: 6px 2px 0; }
-  #saved { font-size: 12px; color: var(--muted); }
-  #saved.err { color: var(--red); }
+  .bets { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .bets th { text-align: right; color: var(--muted); font-weight: 500; font-size: 12px; padding: 4px; }
+  .bets td { text-align: right; padding: 5px 4px; border-top: 1px solid var(--line); }
+  .bets th:first-child, .bets td:first-child { text-align: left; overflow-wrap: anywhere; }
+  .bets tr.total td { font-weight: 600; }
+  .bets .plus { color: var(--green); }
+  .bets .minus { color: var(--red); }
+  .bets-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 8px 24px; align-items: start; }
+  .target { border-top: 1px solid var(--line); padding: 10px 0; display: grid; gap: 6px; }
+  .target:first-child { border-top: 0; padding-top: 0; }
+  .target label { display: grid; gap: 3px; color: var(--muted); font-size: 12px; }
+  .target input { width: 100%; }
+  .target .hint { overflow-wrap: anywhere; }
+  #saved, #notifySaved { font-size: 12px; color: var(--muted); }
+  #saved.err, #notifySaved.err, .testResult.err { color: var(--red); }
   .settings-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; }
   @media (max-width: 1000px) { .settings-grid { grid-template-columns: 1fr; } }
 </style>
@@ -178,6 +192,15 @@
         </div>
         <div class="stats" id="stats"></div>
         <div class="chartbox"><button id="zoomReset" data-i18n="chart.reset" hidden></button><div id="chart"></div></div>
+      </section>
+      <section class="panel" id="betsPanel" hidden>
+        <div class="toolbar"><h2 data-i18n="bets.title" style="margin:0 auto 0 4px"></h2>
+          <select id="betDays">
+            <option value="7" data-i18n="range.week"></option>
+            <option value="30" data-i18n="range.month"></option>
+            <option value="0" data-i18n="range.all"></option>
+          </select></div>
+        <div id="bets"></div>
       </section>
       <section class="panel">
         <h2 data-i18n="campaigns"></h2>
@@ -221,6 +244,11 @@
         <div class="prio" id="prio"></div>
         <p class="hint" data-i18n="prio.hint"></p>
         <label class="switch" style="margin-top:6px"><input type="checkbox" id="followers"> <span data-i18n="followers"></span></label>
+      </section>
+      <section class="panel">
+        <div class="toolbar"><h2 data-i18n="notify.title" style="margin:0 auto 0 4px"></h2><span id="notifySaved"></span></div>
+        <p class="hint" data-i18n="notify.hint"></p>
+        <div id="notify"></div>
       </section>
       <section class="panel">
         <h2 data-i18n="accounts.title"></h2>
@@ -296,7 +324,7 @@ const date = ms => new Date(ms).toLocaleString(lang, { dateStyle: "medium", time
 let account = store.get("account", "main"), tab = store.get("tab", "stats");
 let selected = store.get("login", null), days = Number(store.get("days", 7)), chart = null;
 const DAY_MS = 864e5;
-let accounts = [], update = null, cfg = null, saveTimer = null, lastStatus = null, lastSeries = null;
+let accounts = [], update = null, cfg = null, saveTimer = null, lastStatus = null, lastSeries = null, lastBets = null, notify = null;
 
 $("lang").onchange = async () => {
   lang = $("lang").value; store.set("lang", lang);
@@ -304,7 +332,9 @@ $("lang").onchange = async () => {
   applyStatic();
   $("login").innerHTML = "";
   renderAccounts(); renderUpdate(); if (lastStatus) renderStatus(lastStatus); if (lastSeries) renderSeries(lastSeries);
-  renderSettings();
+  renderSettings(); if (lastBets) renderBets(lastBets); renderNotify();
+  // Messages come in the page's language
+  if (notify && notify.language !== lang && hasTarget()) notifyChanged();
 };
 
 async function api(path, opts = {}) {
@@ -354,7 +384,7 @@ function renderAccounts() {
 
 function switchAccount(key) {
   account = key; store.set("account", key);
-  selected = null; cfg = null; $("login").innerHTML = "";
+  selected = null; cfg = null; lastBets = null; $("login").innerHTML = "";
   refresh();
 }
 
@@ -363,7 +393,8 @@ function showTab(next) {
   document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === next));
   $("tab-stats").hidden = next !== "stats";
   $("tab-settings").hidden = next !== "settings";
-  if (next === "settings") loadConfig(); else loadStatus().then(loadSeries).catch(() => {});
+  if (next === "settings") { loadConfig(); loadNotify().catch(() => {}); }
+  else { loadStatus().then(loadSeries).catch(() => {}); loadBets().catch(() => {}); }
 }
 document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => showTab(b.dataset.tab));
 
@@ -553,9 +584,33 @@ document.querySelectorAll("button[data-days]").forEach(b => b.onclick = () => {
   days = Number(b.dataset.days); store.set("days", days); loadSeries();
 });
 
+// bet results
+$("betDays").value = store.get("betDays", "30");
+$("betDays").onchange = () => { store.set("betDays", $("betDays").value); loadBets().catch(() => {}); };
+
+async function loadBets() {
+  lastBets = await api(`/api/bets?days=${$("betDays").value}`);
+  renderBets(lastBets);
+}
+
+function renderBets(b) {
+  // Nothing at all, ever: no need for the panel
+  $("betsPanel").hidden = !b.channels.length && $("betDays").value === "0";
+  const signed = n => `<span class="${n > 0 ? "plus" : n < 0 ? "minus" : ""}">${n > 0 ? "+" : ""}${fmt(n)}</span>`;
+  const row = (name, r, cls = "") => `<tr class="${cls}"><td>${name}</td><td>${fmt(r.won)}</td><td>${fmt(r.lost)}</td><td>${signed(r.net)}</td></tr>`;
+  const table = (title, rows) => `<table class="bets"><thead><tr><th>${esc(title)}</th><th>${esc(t("bets.won"))}</th><th>${esc(t("bets.lost"))}</th><th>${esc(t("bets.net"))}</th></tr></thead><tbody>${rows}</tbody></table>`;
+  const note = c => c.pausedUntil ? `<div class="hint">${esc(t("bets.paused", { time: date(c.pausedUntil) }))}</div>`
+    : c.limitUsed ? `<div class="hint">${esc(t("bets.limitUsed"))}</div>` : "";
+  $("bets").innerHTML = b.channels.length ? `<div class="bets-grid">
+    ${table(t("bets.channel"), b.channels.map(c => row(esc(c.login) + note(c), c)).join("") + (b.channels.length > 1 ? row(esc(t("bets.total")), b, "total") : ""))}
+    ${table(t("bets.strategy"), b.strategies.map(s => row(esc(s.strategy ? strategyName(s.strategy) : t("bets.older")), s)).join(""))}
+  </div>` : `<div class="empty">${esc(t("bets.none"))}</div>`;
+}
+
 // ---------- settings ----------
 const BUILTIN = { watch: true, claimBonus: true, claimMoments: true, followRaids: true, watchStreak: true, claimDrops: true, makePredictions: false, chat: "Online" };
-const BET_BUILTIN = { strategy: "Smart", percentage: 5, percentageGap: 20, maxPoints: 50000, minimumPoints: 0, stealthMode: false, delay: 6, delayMode: "FromEnd" };
+const BET_BUILTIN = { strategy: "Smart", percentage: 5, percentageGap: 20, maxPoints: 50000, minimumPoints: 0, stealthMode: false, delay: 6, delayMode: "FromEnd",
+  dailyLossLimit: 0, pauseAfterLosses: 0, pauseHours: 12 };
 const FEATURES = ["watch", "watchStreak", "claimBonus", "claimMoments", "followRaids", "claimDrops", "makePredictions"];
 const PRIORITIES = ["Drops", "Streak", "Order", "Subscribed", "PointsAscending", "PointsDescending"];
 const STRATEGIES = ["MostVoted", "HighOdds", "Percentage", "SmartMoney", "Smart", "Number1", "Number2", "Number3", "Number4", "Number5", "Number6", "Number7", "Number8"];
@@ -614,6 +669,8 @@ function betSummary(get) {
     pick: t("pick." + pickKey(strategy), { n: strategy.slice(6) }) });
   if (get("minimumPoints") > 0) text += " " + t("sum.min", { n: fmt(get("minimumPoints")) });
   if (get("stealthMode")) text += " " + t("sum.stealth");
+  if (get("dailyLossLimit") > 0) text += " " + t("sum.limit", { n: fmt(get("dailyLossLimit")) });
+  if (get("pauseAfterLosses") > 0 && get("pauseHours") > 0) text += " " + t("sum.pause", { n: get("pauseAfterLosses"), h: get("pauseHours") });
   return text;
 }
 
@@ -640,6 +697,9 @@ function betEditor(get, open) {
         ${delay}
         ${get("strategy") === "Smart" ? num("percentageGap", 'max="100"') : ""}
         <label class="check wide"><input type="checkbox" data-b="stealthMode" ${get("stealthMode") ? "checked" : ""}> ${esc(t("bet.stealthMode"))}</label>
+        ${num("dailyLossLimit")}
+        ${num("pauseAfterLosses")}
+        ${get("pauseAfterLosses") > 0 ? num("pauseHours") : ""}
       </div>
     </details>
   </div>`;
@@ -1016,6 +1076,86 @@ $("accAdd").onclick = async () => {
   } catch (e) { alert(e.message); }
 };
 
+// notifications: one setup for all accounts, saved into the main config. The bot token and webhook URLs come
+// masked; a mask sent back keeps the saved value.
+const NOTIFY_EVENTS = ["dropClaimed", "betResult", "betPlaced", "betLimit", "streamOnline", "chatMention", "loginNeeded", "updateAvailable"];
+const NOTIFY_TARGETS = [
+  { id: "telegram", name: "Telegram", hint: "notify.telegram.hint", fields: [["token", () => t("notify.token")], ["chatId", () => t("notify.chatId")]] },
+  { id: "discord", name: "Discord", hint: "notify.discord.hint", fields: [["webhookUrl", () => "Webhook URL"]] },
+  { id: "webhook", name: "Webhook", hint: "notify.webhook.hint", fields: [["url", () => "URL"]] },
+];
+let notifyTimer = 0;
+const hasTarget = () => !!(notify.telegram.token && notify.telegram.chatId || notify.discord.webhookUrl || notify.webhook.url);
+
+async function loadNotify() {
+  notify = await api("/api/notifications");
+  renderNotify();
+}
+
+function renderNotify() {
+  if (!notify) return;
+  $("notify").innerHTML = NOTIFY_TARGETS.map(x => `
+    <div class="target" data-target="${x.id}">
+      <div class="row"><b>${x.name}</b><span class="spacer"></span>
+        <button type="button" data-test ${notify[x.id][x.fields[0][0]] ? "" : "disabled"}>${esc(t("notify.test"))}</button></div>
+      ${x.fields.map(([key, label]) => `<label>${esc(label())}<input type="text" data-n="${key}" value="${esc(notify[x.id][key])}" autocomplete="off" spellcheck="false"></label>`).join("")}
+      <span class="hint">${esc(t(x.hint))}</span>
+      <span class="hint testResult" hidden></span>
+    </div>`).join("") + `
+    <p class="hint" style="margin-bottom:0">${esc(t("notify.events"))}</p>
+    <div class="feats">${NOTIFY_EVENTS.map(e => `
+      <label class="feat"><input type="checkbox" data-e="${e}" ${notify.events[e] ? "checked" : ""}> ${esc(t("e." + e))}</label>`).join("")}</div>`;
+  $("notify").querySelectorAll("[data-target]").forEach(box => {
+    const id = box.dataset.target, button = box.querySelector("[data-test]");
+    box.querySelectorAll("[data-n]").forEach(el => {
+      // A masked secret can't be edited in the middle: select it, so typing or pasting replaces it whole
+      el.onfocus = () => { if (el.value.startsWith("••")) el.select(); };
+      el.oninput = () => {
+        notify[id][el.dataset.n] = el.value.trim();
+        button.disabled = !notify[id][NOTIFY_TARGETS.find(x => x.id === id).fields[0][0]];
+        notifyChanged();
+      };
+    });
+    button.onclick = () => testNotify(id, box, button);
+  });
+  $("notify").querySelectorAll("[data-e]").forEach(el => el.onchange = () => { notify.events[el.dataset.e] = el.checked; notifyChanged(); });
+}
+
+function notifyChanged() {
+  $("notifySaved").className = ""; $("notifySaved").textContent = t("save.saving");
+  clearTimeout(notifyTimer);
+  notifyTimer = setTimeout(saveNotify, 500);
+}
+
+async function saveNotify() {
+  notify.language = lang;
+  try {
+    await api("/api/notifications", { method: "PUT", body: JSON.stringify(notify) });
+    $("notifySaved").textContent = t("save.ok");
+  } catch (e) {
+    $("notifySaved").className = "err"; $("notifySaved").textContent = t("save.err", { error: e.message });
+  }
+}
+
+/** Sends a test with what is in the form now. Telegram without a chat ID: the miner finds the chat, the form keeps it. */
+async function testNotify(id, box, button) {
+  const out = box.querySelector(".testResult");
+  const say = (text, bad) => { out.hidden = false; out.className = "hint testResult" + (bad ? " err" : ""); out.textContent = text; };
+  button.disabled = true;
+  say(t("notify.sending"));
+  try {
+    const r = await api(`/api/notifications/test?target=${id}`, { method: "POST", body: JSON.stringify({ ...notify, language: lang }) });
+    if (r.chatId) {
+      notify.telegram.chatId = r.chatId;
+      box.querySelector('[data-n="chatId"]').value = r.chatId;
+      notifyChanged();
+    }
+    if (r.ok) say(r.chatName ? t("notify.chatFound", { name: r.chatName }) : t("notify.sent"));
+    else say(r.noChat ? t("notify.noChat") : t("notify.failed", { error: r.error }), true);
+  } catch (e) { say(t("notify.failed", { error: e.message }), true); }
+  button.disabled = false;
+}
+
 // version & updates: the miner checks GitHub itself, the page only asks the miner
 async function loadUpdate() {
   update = await (await fetch("/api/update")).json();
@@ -1077,7 +1217,7 @@ async function refresh() {
     await loadAccounts();
     loadUpdate().catch(() => {});
     await loadStatus();
-    if (tab === "stats") await loadSeries();
+    if (tab === "stats") { await loadSeries(); await loadBets(); }
     else if (!cfg) await loadConfig();
   } catch (e) { $("meta").textContent = t("unreachable"); }
 }

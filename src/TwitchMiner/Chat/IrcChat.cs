@@ -4,6 +4,7 @@ using System.Text;
 using Microsoft.Extensions.Logging;
 using TwitchMiner.Config;
 using TwitchMiner.Mining;
+using TwitchMiner.Notifications;
 using TwitchMiner.Twitch;
 
 namespace TwitchMiner.Chat;
@@ -14,7 +15,7 @@ namespace TwitchMiner.Chat;
 /// <see cref="ChannelSettings.Chat"/> setting and its live status, checked every 30 seconds.
 /// Messages that mention the account are logged.
 /// </summary>
-public sealed class IrcChat(AuthService auth, ChannelRegistry registry, ILogger<IrcChat> logger)
+public sealed class IrcChat(AuthService auth, ChannelRegistry registry, AccountNotifier notifier, ILogger<IrcChat> logger)
 {
     private const string Host = "irc.chat.twitch.tv";
     private const int Port = 6697;
@@ -153,8 +154,11 @@ public sealed class IrcChat(AuthService auth, ChannelRegistry registry, ILogger<
     /// <summary>":nick!nick@nick.tmi.twitch.tv PRIVMSG #channel :text" → logs it if the text mentions us.</summary>
     private void LogMention(string prefix, string target, string rest, string login)
     {
-        if (ParseMention(prefix, target, rest, login) is { } mention)
-            logger.LogInformation("💬 {From} in {Channel}: {Text}", mention.From, mention.Channel, mention.Text);
+        if (ParseMention(prefix, target, rest, login) is not { } mention)
+            return;
+        logger.LogInformation("💬 {From} in {Channel}: {Text}", mention.From, mention.Channel, mention.Text);
+        notifier.Send(NotificationEvent.ChatMention, mention.Channel, "n.chatMention",
+            [("from", mention.From), ("channel", mention.Channel)], mention.Text);
     }
 
     /// <summary>A PRIVMSG that names <paramref name="login"/> as a whole word (not inside a longer name),

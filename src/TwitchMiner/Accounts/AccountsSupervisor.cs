@@ -17,6 +17,7 @@ public sealed class AccountsSupervisor(
     IOptionsMonitor<MinerOptions> options,
     MinerPaths mainPaths,
     ILoggerFactory loggers,
+    Notifications.Notifier notifier,
     ILogger<AccountsSupervisor> logger) : BackgroundService
 {
     public const string MainKey = "main";
@@ -122,7 +123,7 @@ public sealed class AccountsSupervisor(
                 AccountRuntime runtime;
                 try
                 {
-                    runtime = AccountRuntime.Create(key, file, key == MainKey, key == MainKey ? configuration : null, loggers);
+                    runtime = AccountRuntime.Create(key, file, key == MainKey, key == MainKey ? configuration : null, loggers, notifier);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {

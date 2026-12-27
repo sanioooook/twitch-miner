@@ -1,11 +1,13 @@
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
+using TwitchMiner.Notifications;
 using TwitchMiner.Twitch;
 
 namespace TwitchMiner.Mining;
 
 /// <summary>Checks the drops inventory periodically, logs progress and claims finished drops.</summary>
-public sealed class DropsClaimer(TwitchApi api, Drops.DropsHunter hunter, ILogger<DropsClaimer> logger)
+public sealed class DropsClaimer(TwitchApi api, Drops.DropsHunter hunter, AccountNotifier notifier, ClaimedDrops claimed,
+    ILogger<DropsClaimer> logger)
 {
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(10);
     private readonly Dictionary<string, int> _lastMinutes = [];
@@ -40,6 +42,9 @@ public sealed class DropsClaimer(TwitchApi api, Drops.DropsHunter hunter, ILogge
         {
             case ClaimOutcome.Claimed:
                 logger.LogInformation("📦 Claimed drop {Drop}", what);
+                // Some old drops are "claimed" again after every restart: tell about each one once
+                if (claimed.Add(instanceId))
+                    notifier.Send(NotificationEvent.DropClaimed, null, "n.dropClaimed", [("drop", what)]);
                 hunter.MarkDirty();
                 break;
             case ClaimOutcome.AlreadyClaimed:

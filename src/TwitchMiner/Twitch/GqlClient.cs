@@ -97,6 +97,8 @@ public sealed partial class GqlClient(HttpClient http, AuthService auth, ILogger
                         await Task.Delay(TimeSpan.FromSeconds(2 * attempt), ct);
                         continue;
                     }
+                    if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+                        await auth.OnUnauthorizedAsync(ct);
                     return null;
                 }
                 return JsonNode.Parse(text);

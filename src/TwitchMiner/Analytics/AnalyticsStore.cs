@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
+using TwitchMiner.Config;
 using TwitchMiner.Mining;
 using TwitchMiner.Twitch;
 
@@ -12,6 +13,9 @@ public readonly record struct PointSample(long Time, int Balance, string Reason)
 
 /// <summary>A marker on the chart: watch streak, prediction made, won, lost...</summary>
 public readonly record struct Annotation(long Time, string Type, string Text);
+
+/// <summary>A bet marker. Type is PREDICTION_MADE (Points = stake), WIN, LOSE or REFUND (Points = the change of the balance).</summary>
+public sealed record BetRecord(long Time, string Type, int Points, string? Id, string? Strategy);
 
 /// <summary>
 /// Points history per channel for the dashboard, in <c>data/analytics/{login}.jsonl</c>: one JSON object
@@ -44,25 +48,74 @@ public sealed class AnalyticsStore(MinerPaths paths, ILogger<AnalyticsStore> log
             ["t"] = text,
         });
 
+    /// <summary>A bet or its result: a marker like any other, plus the numbers for the bet results and limits:
+    /// "n" = points (staked, or gained/lost), "id" = prediction, "s" = strategy.</summary>
+    public void AnnotateBet(Channel channel, string type, string text, string predictionId, int points, BetStrategy? strategy) =>
+        Append(channel.Login, new JsonObject
+        {
+            ["x"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            ["a"] = type,
+            ["t"] = text,
+            ["n"] = points,
+            ["id"] = predictionId,
+            ["s"] = strategy?.ToString(),
+        });
+
+    /// <summary>Every bet marker of a channel, oldest first. Lines from before v0.2.0 (and imported ones) have no
+    /// numbers: the points are read from the text, id and strategy stay null.</summary>
+    public List<BetRecord> ReadBets(string login)
+    {
+        var bets = new List<BetRecord>();
+        foreach (var line in ReadLines(login))
+        {
+            if (!line.Contains("\"a\":", StringComparison.Ordinal))
+                continue; // points samples are most of the file: don't parse them
+            JsonNode? node;
+            try { node = JsonNode.Parse(line); }
+            catch (System.Text.Json.JsonException) { continue; }
+            var type = node?["a"]?.GetValue<string>();
+            if (type is not ("PREDICTION_MADE" or "WIN" or "LOSE" or "REFUND"))
+                continue;
+            if ((node!["n"]?.GetValue<int>() ?? PointsInText(node["t"]?.GetValue<string>())) is not { } points)
+                continue;
+            bets.Add(new BetRecord(node["x"]?.GetValue<long>() ?? 0, type, points,
+                node["id"]?.GetValue<string>(), node["s"]?.GetValue<string>()));
+        }
+        bets.Sort((a, b) => a.Time.CompareTo(b.Time));
+        return bets;
+    }
+
+    /// <summary>"-17,763: title" → -17763; "5,167 on ..." → 5167.</summary>
+    internal static int? PointsInText(string? text)
+    {
+        var end = 0;
+        while (end < (text?.Length ?? 0) && (char.IsAsciiDigit(text![end]) || text[end] is ',' or '+' or '-'))
+            end++;
+        return int.TryParse(text?[..end], System.Globalization.NumberStyles.AllowLeadingSign | System.Globalization.NumberStyles.AllowThousands,
+            System.Globalization.CultureInfo.InvariantCulture, out var points) ? points : null;
+    }
+
+    private string[] ReadLines(string login)
+    {
+        var file = FileOf(login);
+        if (!File.Exists(file))
+            return [];
+        lock (_locks.GetOrAdd(login.ToLowerInvariant(), _ => new Lock()))
+        {
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            return reader.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        }
+    }
+
     /// <summary>Reads a channel's history since <paramref name="since"/>; First = time of the oldest record (0 if none).</summary>
     public (List<PointSample> Series, List<Annotation> Annotations, long First) Read(string login, DateTimeOffset since)
     {
         var series = new List<PointSample>();
         var annotations = new List<Annotation>();
-        var file = FileOf(login);
-        if (!File.Exists(file))
-            return (series, annotations, 0);
-
         var from = since.ToUnixTimeMilliseconds();
         long first = 0;
-        string[] lines;
-        lock (_locks.GetOrAdd(login.ToLowerInvariant(), _ => new Lock()))
-        {
-            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            using var reader = new StreamReader(stream, Encoding.UTF8);
-            lines = reader.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        }
-        foreach (var line in lines)
+        foreach (var line in ReadLines(login))
         {
             JsonNode? node;
             try { node = JsonNode.Parse(line); }

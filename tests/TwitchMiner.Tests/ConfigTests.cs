@@ -42,6 +42,11 @@ public class ConfigTests
         Assert.Equal(["Zenless Zone Zero"], options.Drops.Games);
         Assert.Equal(BetStrategy.Smart, options.Defaults.Bet!.Strategy);
         Assert.Equal(5012, options.Dashboard.Port);
+        Assert.Equal(0, options.Defaults.Bet.DailyLossLimit);
+        Assert.Equal(12, options.Defaults.Bet.PauseHours);
+        Assert.True(options.Notifications.Events.DropClaimed);
+        Assert.False(options.Notifications.Events.StreamOnline);
+        Assert.Equal("", options.Notifications.Telegram.Token);
         Assert.Empty(options.Accounts);
     }
 

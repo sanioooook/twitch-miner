@@ -1,12 +1,17 @@
 # TwitchMiner
 
-A Twitch channel points and drops miner written in .NET 10. It "watches" your channels in the
-background and collects everything Twitch gives viewers, without downloading any video:
+A Twitch drops and channel points miner written in .NET 10. **Pick a game, and it finds the
+streamer by itself:** it searches the game's category for a live channel whose drops really count,
+watches it, claims every drop, and moves on to another channel when the stream ends or changes game.
+No list of streamers to keep, and no video is downloaded.
 
-- channel points for watching, bonus chests, watch streaks, raids and moments;
-- drops: it finds a live channel with drops for the games you list, farms them and claims them
-  (drops that come from watching your own channels are claimed too);
-- optional bets on predictions, with presets;
+It also collects everything else Twitch gives viewers:
+
+- channel points on your own channels: watching, bonus chests, watch streaks, raids and moments
+  (drops that come from watching them are claimed too);
+- optional bets on predictions, with presets, results per channel and strategy, a daily loss limit
+  and a pause after a losing streak;
+- notifications in Telegram, Discord or any webhook: drop claimed, bet won or lost, login needed...
 - a local web dashboard with charts and settings, in 13 languages;
 - several Twitch accounts in one process.
 
@@ -102,7 +107,7 @@ Read this before you use it, especially on an account you care about.
   this repository notices most of these changes, but until a fixed version is out, parts of the
   miner (usually drops or bets) may stop working.
 - **Bets spend your points.** Predictions are off unless you turn them on, and a strategy is no
-  promise of winning.
+  promise of winning. Set a [daily loss limit](#predictions-bets).
 - **The dashboard has no password.** With the default `dashboard.host` (`localhost`) only this
   computer can open it. With `"+"` (all interfaces) anyone who can reach the port can change your
   settings: use that only on a trusted home network, never on a server open to the internet. The
@@ -188,7 +193,41 @@ Under "Fine-tune" every value can be changed: strategy (`MostVoted`, `HighOdds`,
 `SmartMoney`, `Smart`, `Number1`..`Number8`), percentage, maximum, minimum balance, when to bet
 (seconds before the end, seconds after the start or a share of the time), "never bet more than
 the biggest bettor", and an optional filter. The dashboard shows one sentence saying what the bot
-will do with the current settings. Wins and losses are logged and shown on the chart.
+will do with the current settings. Wins and losses are logged and shown on the chart; the Statistics
+tab adds them up per channel and per strategy (for bets made before v0.2.0 the strategy is unknown).
+
+Two limits, per channel or in the defaults, both off (`0`) unless you set them:
+
+- **Max loss per day** (`dailyLossLimit`): the channel is never down more than this many points in a
+  day. Wins of the same day give room back, bets without a result yet count as lost, and the last bet
+  is made smaller to fit. The day starts at midnight, local time (UTC in Docker unless `TZ` is set).
+- **Pause after losses in a row** (`pauseAfterLosses`): after that many lost bets in a row there are no
+  bets on the channel for `pauseHours` (12 by default). Refunds don't count either way.
+
+Both are worked out from the saved history, so restarting the miner doesn't reset them.
+
+### Notifications
+
+Settings tab, "Notifications". Fill in any of the three; the "Send a test" button checks it right away.
+
+- **Telegram:** create your own bot with [@BotFather](https://t.me/BotFather), send the bot any message
+  and paste its token. Leave the chat ID empty: the test finds the chat that wrote to the bot last (check
+  the name it shows).
+- **Discord:** channel settings, Integrations, Webhooks, Copy Webhook URL.
+- **Webhook:** any URL that takes a POST with JSON, for example Home Assistant or n8n:
+
+  ```json
+  { "event": "betResult", "type": "betWon", "account": null, "channel": "streamer",
+    "title": "streamer: won 1,200 on \"Yes\"", "text": "Will they win?",
+    "data": { "channel": "streamer", "points": "1,200", "outcome": "Yes" }, "time": "2026-12-27T10:00:00Z" }
+  ```
+
+You choose what to send. On by default: drop claimed, bet result, bets stopped by a limit, Twitch login
+needed, new version. Off by default: stream started, bet placed, your name mentioned in chat. Messages
+come in the language of the dashboard, and one setup covers all accounts. If a service is down, a message
+is tried again for about 12 minutes.
+
+The token and the URLs are kept in `config.json` as plain text and are never shown by the dashboard again.
 
 ### Chat
 
@@ -200,11 +239,11 @@ The miner can sit in a channel's IRC chat (read only, it never writes): `Always`
 <http://localhost:5012/> (only reachable from this computer by default).
 
 - **Statistics:** points chart per channel with watch-streak and bet markers, live status of
-  every channel, drop campaign progress.
+  every channel, bet results per channel and strategy, drop campaign progress.
 - **Settings:** search Twitch for a streamer and add them, drag channels to reorder them, remove
   them, switch a channel off completely (it stays in the list) or only some features (watching,
   streak, bonus, moments, raids, drops, bets, chat), bet settings, defaults for all channels, drop
-  games picked from Twitch's game search, watch priority. Changes are saved into `config.json` and
+  games picked from Twitch's game search, watch priority, notifications. Changes are saved into `config.json` and
   apply right away, no restart.
 - **Accounts:** add or remove Twitch accounts and switch between them.
 - **Language:** English, Українська, Русский, Deutsch, Français, Español, Italiano, Polski,
@@ -245,6 +284,7 @@ when you save it, so channels and settings change without a restart. The main pa
 | `drops` | `games` to farm drops for, `requireLinkedAccount` |
 | `defaults` | settings for channels that don't set their own |
 | `dashboard` | `enabled`, `host` (`localhost`, or `"+"` for the network, see [Risks](#risks)), `port` |
+| `notifications` | `telegram`, `discord`, `webhook`, which `events` to send, `language`; only in the main config |
 | `checkUpdates` | look for a newer version on GitHub (default `true`) |
 | `accounts` | extra Twitch accounts |
 | `console` | `emoji: false` for plain text |
@@ -289,7 +329,8 @@ dotnet test tests/TwitchMiner.Tests
 ```
 
 The tests cover everything that works without Twitch: which channels get watched, drop campaigns,
-bet decisions and amounts, config files, chart history, dashboard security checks, search parsing,
+bet decisions, amounts, limits and results, notifications, config files, chart history, dashboard
+security checks, search parsing,
 and that all dashboard languages have every key. GitHub Actions runs them before every build; a
 failing test stops the release.
 
@@ -303,8 +344,9 @@ $env:TWITCHMINER_LIVE_TESTS = "1"; dotnet test tests/TwitchMiner.Tests --filter 
 
 ## Planned
 
-- Community goals and Telegram notifications
-- Running hidden in the background on Windows (tray icon or service)
+- Running hidden in the background on Windows (tray icon, start with the system)
+- Community goals
+- Import of settings from the Python miner
 
 ## License
 

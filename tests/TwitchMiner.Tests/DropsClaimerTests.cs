@@ -5,7 +5,7 @@ namespace TwitchMiner.Tests;
 
 public class DropsClaimerTests
 {
-    private static DropsClaimer Claimer() => new(null!, null!, NullLogger<DropsClaimer>.Instance);
+    private static DropsClaimer Claimer() => new(null!, null!, null!, null!, NullLogger<DropsClaimer>.Instance);
 
     [Theory]
     [InlineData("ELIGIBLE_FOR_ALL", DropsClaimer.ClaimOutcome.Claimed)]

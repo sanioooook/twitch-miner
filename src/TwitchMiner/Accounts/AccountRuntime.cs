@@ -7,6 +7,7 @@ using TwitchMiner.Chat;
 using TwitchMiner.Config;
 using TwitchMiner.Drops;
 using TwitchMiner.Mining;
+using TwitchMiner.Notifications;
 using TwitchMiner.Predictions;
 using TwitchMiner.PubSub;
 using TwitchMiner.Twitch;
@@ -43,7 +44,8 @@ public sealed class AccountRuntime : IAsyncDisposable
     }
 
     /// <param name="configuration">The main account reuses the host's configuration; others load their own file.</param>
-    public static AccountRuntime Create(string key, string configFile, bool isMain, IConfiguration? configuration, ILoggerFactory rootLoggers)
+    public static AccountRuntime Create(string key, string configFile, bool isMain, IConfiguration? configuration, ILoggerFactory rootLoggers,
+        Notifier notifier)
     {
         if (!isMain) // the main config is upgraded in Program, before the host reads it
         {
@@ -66,6 +68,7 @@ public sealed class AccountRuntime : IAsyncDisposable
         services.AddSingleton<ILoggerFactory>(new AccountLoggerFactory(key, rootLoggers));
         services.AddSingleton(typeof(ILogger<>), typeof(Logger<>));
         services.AddSingleton(paths);
+        services.AddSingleton(new AccountNotifier(notifier, key));
 
         // Own pooled HttpClient per account (GQL, playlists, segments, spade)
         services.AddSingleton(_ => new HttpClient(new SocketsHttpHandler
@@ -89,6 +92,7 @@ public sealed class AccountRuntime : IAsyncDisposable
         services.AddSingleton<HlsPlayback>();
         services.AddSingleton<SpadeReporter>();
         services.AddSingleton<WatchLoop>();
+        services.AddSingleton<ClaimedDrops>();
         services.AddSingleton<DropsClaimer>();
         services.AddSingleton<DropsHunter>();
         services.AddSingleton<AnalyticsStore>();

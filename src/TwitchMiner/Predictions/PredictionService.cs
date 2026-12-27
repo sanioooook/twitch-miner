@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using TwitchMiner.Analytics;
 using TwitchMiner.Config;
 using TwitchMiner.Mining;
+using TwitchMiner.Notifications;
 using TwitchMiner.PubSub;
 using TwitchMiner.Twitch;
 
@@ -53,9 +54,14 @@ public sealed class PredictionService(
     ChannelRegistry registry,
     TwitchApi api,
     AnalyticsStore analytics,
+    AccountNotifier notifier,
     ILogger<PredictionService> logger)
 {
     private readonly ConcurrentDictionary<string, PredictionEvent> _events = new();
+    /// <summary>One bet decision at a time per channel: two predictions closing together must not both use the same daily limit.</summary>
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _placing = new();
+    /// <summary>Limits already reported, so a day or a pause sends one message.</summary>
+    private readonly ConcurrentDictionary<string, bool> _limitsReported = new();
 
     public void OnChannelEvent(PubSubMessage message, CancellationToken ct)
     {
@@ -115,7 +121,10 @@ public sealed class PredictionService(
             try
             {
                 await Task.Delay(wait, ct);
-                await PlaceAsync(prediction, ct);
+                var gate = _placing.GetOrAdd(channel.Id, _ => new SemaphoreSlim(1, 1));
+                await gate.WaitAsync(ct);
+                try { await PlaceAsync(prediction, ct); }
+                finally { gate.Release(); }
             }
             catch (OperationCanceledException) { }
             catch (Exception ex)
@@ -148,6 +157,27 @@ public sealed class PredictionService(
         }
 
         var amount = BetAmount(channel.Points, settings, choice, stealthMargin: Random.Shared.Next(1, 6));
+        var limits = Limits(channel, settings, DateTimeOffset.Now);
+        if (limits.PausedUntil is { } until)
+        {
+            logger.LogInformation("🔮 {Channel}: skipped \"{Title}\": {Losses} bets lost in a row, no bets until {Until:yyyy-MM-dd HH:mm}",
+                channel, prediction.Title, settings.PauseAfterLosses, until);
+            ReportLimit(channel, $"pause {until:O}", "n.betPaused",
+                ("losses", $"{settings.PauseAfterLosses}"), ("time", $"{until:yyyy-MM-dd HH:mm}"));
+            return;
+        }
+        if (limits.Allowance is { } allowance && amount > allowance)
+        {
+            if (allowance < MinimumBet)
+            {
+                logger.LogInformation("🔮 {Channel}: skipped \"{Title}\": the daily loss limit of {Limit:N0} points is used up",
+                    channel, prediction.Title, settings.DailyLossLimit);
+                ReportLimit(channel, $"day {DateTimeOffset.Now:yyyy-MM-dd}", "n.betLimit", ("limit", $"{settings.DailyLossLimit:N0}"));
+                return;
+            }
+            logger.LogInformation("🔮 {Channel}: bet lowered from {Amount:N0} to {Allowance:N0} by the daily loss limit", channel, amount, allowance);
+            amount = (int)allowance;
+        }
         if (amount < MinimumBet)
         {
             logger.LogInformation("🔮 {Channel}: skipped \"{Title}\": the bet would be {Amount} points, Twitch needs at least 10",
@@ -162,10 +192,28 @@ public sealed class PredictionService(
             Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16)), ct);
         if (error is not null)
         {
+            // Not staked: must not count against the limits. No answer at all may still mean a placed bet, but then
+            // prediction-made arrives and sets it again
+            if (!prediction.Confirmed)
+                prediction.Placed = false;
             logger.LogWarning("Bet on {Channel} failed: {Error}", channel, error);
             return;
         }
         logger.LogInformation("🍀 {Channel}: bet {Amount:N0} on {Outcome} in \"{Title}\"", channel, amount, choice, prediction.Title);
+    }
+
+    private BetLimits Limits(Channel channel, BetSettings settings, DateTimeOffset now)
+    {
+        if (settings.DailyLossLimit is not > 0 && settings.PauseAfterLosses is not > 0)
+            return new BetLimits(null, null);
+        var placed = _events.Values.Where(e => e.Placed && e.Channel.Id == channel.Id).ToDictionary(e => e.Id, e => e.Amount);
+        return BetHistory.Limits(analytics.ReadBets(channel.Login), placed, settings, now);
+    }
+
+    private void ReportLimit(Channel channel, string once, string key, params (string, string)[] vars)
+    {
+        if (_limitsReported.TryAdd($"{channel.Login} {once}", true))
+            notifier.Send(NotificationEvent.BetLimit, channel.Login, key, [("channel", channel.Login), .. vars]);
     }
 
     public void OnUserEvent(PubSubMessage message)
@@ -178,9 +226,13 @@ public sealed class PredictionService(
 
         if (message.Type == "prediction-made")
         {
+            if (prediction.Confirmed || prediction.Choice is null) // null: you bet by hand before the miner did
+                return;
             prediction.Confirmed = true;
-            analytics.Annotate(channel, "PREDICTION_MADE",
-                $"{prediction.Amount:N0} on \"{prediction.Choice?.Title}\": {prediction.Title}");
+            prediction.Placed = true;
+            analytics.AnnotateBet(channel, "PREDICTION_MADE", $"{prediction.Amount:N0} on \"{prediction.Choice?.Title}\": {prediction.Title}",
+                prediction.Id, prediction.Amount, prediction.Settings.Strategy);
+            notifier.Send(NotificationEvent.BetPlaced, channel.Login, "n.betPlaced", BetVars(prediction, prediction.Amount), prediction.Title);
         }
         else if (message.Type == "prediction-result" && prediction.Confirmed)
         {
@@ -189,7 +241,11 @@ public sealed class PredictionService(
             var won = data?["result"]?["points_won"]?.GetValue<int?>() ?? 0;
             var gained = type == "REFUND" ? 0 : won - prediction.Amount;
             channel.AddHistory("PREDICTION", gained);
-            analytics.Annotate(channel, type, $"{(gained >= 0 ? "+" : "")}{gained:N0}: {prediction.Title}");
+            analytics.AnnotateBet(channel, type, $"{(gained >= 0 ? "+" : "")}{gained:N0}: {prediction.Title}",
+                prediction.Id, gained, prediction.Settings.Strategy);
+            notifier.Send(NotificationEvent.BetResult, channel.Login,
+                type switch { "WIN" => "n.betWon", "LOSE" => "n.betLost", _ => "n.betRefunded" },
+                BetVars(prediction, Math.Abs(type == "REFUND" ? prediction.Amount : gained)), prediction.Title);
 
             switch (type)
             {
@@ -205,6 +261,9 @@ public sealed class PredictionService(
             }
         }
     }
+
+    private static (string, string)[] BetVars(PredictionEvent prediction, int points) =>
+        [("channel", prediction.Channel.Login), ("points", $"{points:N0}"), ("outcome", prediction.Choice?.Title ?? "?")];
 
     /// <summary>Twitch rejects smaller bets.</summary>
     internal const int MinimumBet = 10;

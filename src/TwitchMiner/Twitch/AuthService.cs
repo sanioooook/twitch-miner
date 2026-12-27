@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
+using TwitchMiner.Notifications;
 
 namespace TwitchMiner.Twitch;
 
@@ -25,10 +26,12 @@ internal sealed partial class AuthJsonContext : JsonSerializerContext;
 /// <summary>
 /// Logs in as the Twitch Android app (browser implicit-grant flow) and keeps the token in data/auth.json.
 /// </summary>
-public sealed class AuthService(HttpClient http, MinerPaths paths, ILogger<AuthService> logger)
+public sealed class AuthService(HttpClient http, MinerPaths paths, AccountNotifier notifier, ILogger<AuthService> logger)
 {
     private AuthState? _state;
     private string? _submitted;
+    private DateTimeOffset _rejectedCheckAt;
+    private bool _tokenLost;
 
     public AuthState State => _state ?? throw new InvalidOperationException("Not logged in yet");
 
@@ -82,6 +85,29 @@ public sealed class AuthService(HttpClient http, MinerPaths paths, ILogger<AuthS
         await SaveAsync(state, ct);
         logger.LogInformation("Logged in as {Login} ({UserId}), token saved to {Path}", state.Login, state.UserId, paths.AuthFile);
         return state;
+    }
+
+    /// <summary>
+    /// Twitch answered 401 while mining: check whether the token itself is dead (password changed, sessions signed
+    /// out) and say so once. The new login happens on the next start.
+    /// </summary>
+    public async Task OnUnauthorizedAsync(CancellationToken ct)
+    {
+        if (_state is not { } state || _tokenLost || DateTimeOffset.UtcNow - _rejectedCheckAt < TimeSpan.FromMinutes(5))
+            return;
+        _rejectedCheckAt = DateTimeOffset.UtcNow;
+        try
+        {
+            if (await ValidateAsync(state.AccessToken, ct) is not null)
+                return;
+        }
+        catch (Exception ex) when (GqlClient.IsTransient(ex, ct))
+        {
+            return;
+        }
+        _tokenLost = true;
+        logger.LogError("Twitch no longer accepts the saved login of {Login}: restart the miner and log in again", state.Login);
+        notifier.Send(NotificationEvent.LoginNeeded, null, "n.loginLost", [], textKey: "n.loginLost.text");
     }
 
     /// <summary>Right after the PC starts the network may not be up yet: wait for it instead of giving up.</summary>
@@ -140,6 +166,7 @@ public sealed class AuthService(HttpClient http, MinerPaths paths, ILogger<AuthS
             + "  Several accounts: sign in to Twitch with the right one first (or use a private window)", url, pasteFile);
 
         PendingLoginUrl = url;
+        notifier.Send(NotificationEvent.LoginNeeded, null, "n.loginNeeded", [], textKey: "n.loginNeeded.text");
         try
         {
             while (true)
